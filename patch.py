@@ -129,7 +129,22 @@ def main():
                 changed += c
     print("  patched app name in BUILD and %d localized strings" % changed)
 
-    # 5. Build configuration: RecodeGram API credentials, keep fake-signing team id.
+    # 5. The bundled fake provisioning profiles expired in 2026; push their
+    #    expiration into the future so Bazel's plisttool accepts them.
+    prov_dir = os.path.join(root, "build-system/fake-codesigning/profiles")
+    prov_count = 0
+    for fname in os.listdir(prov_dir):
+        if not fname.endswith(".mobileprovision"):
+            continue
+        pp = os.path.join(prov_dir, fname)
+        raw = open(pp, "rb").read()
+        updated = raw.replace(b"<date>2026-", b"<date>2028-")
+        if updated != raw:
+            open(pp, "wb").write(updated)
+            prov_count += 1
+    print("  extended expiration in %d provisioning profiles" % prov_count)
+
+    # 6. Build configuration: RecodeGram API credentials, keep fake-signing team id.
     cp = os.path.join(root, "build-system/appstore-configuration.json")
     cfg = json.loads(read(cp))
     cfg["api_id"] = APP_ID
