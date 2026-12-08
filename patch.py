@@ -336,6 +336,41 @@ extension AppDelegate {
     write(adp, ad)
     print("  patched AppDelegate: app-group fallback + duck AI assistant")
 
+
+    # 9. RecodeGram: allow video messages up to 5 minutes (Android limit).
+    vp = os.path.join(root, "submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift")
+    v = read(vp)
+    v = must_replace(v, "                            if duration > 59.5 {\n", "                            if duration > 299.5 {\n", "video stop at 5 min")
+    v = must_replace(v, "self.progressView.value = CGFloat(self.cameraState.duration / 60.0)", "self.progressView.value = CGFloat(self.cameraState.duration / 300.0)", "video progress ring 5 min")
+    write(vp, v)
+
+    lcp = os.path.join(root, "submodules/LegacyComponents/Sources/TGVideoMessageCaptureController.m")
+    lc = read(lcp)
+    lc = must_replace(lc, "const NSTimeInterval TGVideoMessageMaximumDuration = 60.0;", "const NSTimeInterval TGVideoMessageMaximumDuration = 300.0;", "legacy video max 5 min")
+    write(lcp, lc)
+    print("  patched video message limit: 5 minutes")
+
+
+    # 10. RecodeGram: force the app name in the chat list header.
+    clp = os.path.join(root, "submodules/ChatListUI/Sources/ChatListController.swift")
+    cl = read(clp)
+    cl = must_replace(cl,
+        "                title = self.presentationData.strings.DialogList_Title\n",
+        "                title = \"RecodeGram\"\n",
+        "chat list header name")
+    write(clp, cl)
+    print("  patched chat list header: RecodeGram")
+
+
+    # 11. RecodeGram: main menu / tab bar name.
+    cl = read(clp)
+    old_tab = "self.tabBarItem.title = self.presentationData.strings.DialogList_Title"
+    if cl.count(old_tab) == 0:
+        raise SystemExit("ChatListController tab title anchor missing")
+    cl = cl.replace(old_tab, "self.tabBarItem.title = \"RecodeGram\"")
+    write(clp, cl)
+    print("  patched tab bar title: RecodeGram")
+
     print("Patch complete.")
 
 
