@@ -281,17 +281,20 @@ extension AppDelegate {
     }
 
     @objc private func rgOpenAssistant() {
-        let alert = UIAlertController(title: "РекодГрамчик \u{1F986}", message: "ИИ-помощник · на связи 24/7\nСпроси меня что угодно", preferredStyle: .alert)
+        let alert = UIAlertController(title: "РекодГрамчик \u{1F986}", message: "ИИ-помощник · на связи 24/7", preferredStyle: .alert)
         alert.addTextField { field in
             field.placeholder = "Напиши вопрос…"
+            field.font = UIFont.systemFont(ofSize: 13)
         }
-        alert.addAction(UIAlertAction(title: "Отправить", style: .default) { [weak self] _ in
+        let sendAction = UIAlertAction(title: "Отправить", style: .default) { [weak self] _ in
             let text = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if !text.isEmpty {
                 self?.rgAskGemini(text)
             }
-        })
+        }
+        alert.addAction(sendAction)
         alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+        alert.preferredAction = sendAction
         self.rgTopViewController()?.present(alert, animated: true)
     }
 
