@@ -1,0 +1,69 @@
+name: Make lite sideload IPA (no extensions)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: 'Run id containing the recodegram-ios-ipa artifact'
+        required: true
+        default: '48054736500'
+
+jobs:
+  resign:
+    runs-on: macos-14
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 60
+    steps:
+      - name: Download built IPA via API
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+        run: |
+          set -euxo pipefail
+          mkdir -p artifacts
+          ART_ID=$(gh api repos/seksprivatka-cpu/recodegram-ios/actions/runs/$SOURCE_RUN/artifacts \
+            --jq '.artifacts[] | select(.name == "recodegram-ios-ipa") | .id' | head -1)
+          test -n "$ART_ID"
+          gh api repos/seksprivatka-cpu/recodegram-ios/actions/artifacts/$ART_ID/zip > artifacts/ipa.zip
+          unzip -q artifacts/ipa.zip -d artifacts
+
+      - name: Remove extensions, strip entitlements, re-sign
+        run: |
+          set -euxo pipefail
+          cd "$GITHUB_WORKSPACE"
+          cat > minimal.plist <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict></dict></plist>
+          EOF
+
+          IPA=$(find artifacts -name '*.ipa' | head -1)
+          WORK=$(mktemp -d)
+          unzip -q "$IPA" -d "$WORK"
+          APP="$WORK/Payload/Telegram.app"
+
+          # Extensions require push/share/Siri/widget entitlements that a free
+          # Apple ID cannot grant. They are not needed by the main app.
+          rm -rf "$APP/PlugIns"
+
+          # Strip all team-scoped rights from every nested framework, then
+          # re-seal the app so CodeResources no longer references PlugIns.
+          while IFS= read -r -d '' bundle; do
+            codesign --force --sign - --entitlements minimal.plist --timestamp=none "$bundle"
+          done < <(find "$APP/Frameworks" -mindepth 1 -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' -o -name '*.bundle' \) -print0)
+          codesign --force --deep --sign - --entitlements minimal.plist --timestamp=none "$APP"
+
+          mkdir -p out
+          (cd "$WORK" && zip -qry "$GITHUB_WORKSPACE/out/RecodeGram-afat-ios-lite.ipa" Payload SwiftSupport)
+          ls -lh out
+          codesign -d --entitlements :- "$APP" || true
+
+      - name: Upload lite IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: recodegram-ios-ipa-lite
+          path: out/*.ipa
+          if-no-files-found: error
+          retention-days: 90
