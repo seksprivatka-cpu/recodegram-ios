@@ -11,14 +11,23 @@ on:
 jobs:
   resign:
     runs-on: macos-latest
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 60
     steps:
-      - name: Download built IPA
-        uses: actions/download-artifact@v4
-        with:
-          name: recodegram-ios-ipa
-          run-id: ${{ inputs.source_run }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: artifacts
+      - name: Download built IPA via API
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+        run: |
+          set -euxo pipefail
+          mkdir -p artifacts
+          ART_ID=$(gh api repos/seksprivatka-cpu/recodegram-ios/actions/runs/$SOURCE_RUN/artifacts \
+            --jq '.artifacts[] | select(.name == "recodegram-ios-ipa") | .id' | head -1)
+          test -n "$ART_ID"
+          gh api repos/seksprivatka-cpu/recodegram-ios/actions/artifacts/$ART_ID/zip > artifacts/ipa.zip
+          unzip -q artifacts/ipa.zip -d artifacts
 
       - name: Strip restricted entitlements and re-sign ad-hoc
         run: |
@@ -36,13 +45,9 @@ jobs:
           WORK=$(mktemp -d)
           unzip -q "$IPA" -d "$WORK"
 
-          # Sign nested code from the inside out, then the app bundle. An empty
-          # entitlement set removes Telegram's team-specific app group, iCloud,
-          # payments, Siri and CarPlay rights, which break sideloading.
-          while IFS= read -r bundle; do
-            codesign --force --sign - --entitlements minimal.plist --timestamp=none "$bundle"
-          done < <(find "$WORK/Payload/Telegram.app/Frameworks" "$WORK/Payload/Telegram.app/PlugIns" -mindepth 1 -maxdepth 1 \( -name '*.framework' -o -name '*.appex' -o -name '*.bundle' \) -print)
-
+          # --deep re-signs all nested frameworks/extensions before the app.
+          # An empty entitlement set removes Telegram's team-specific app group,
+          # iCloud, payments, Siri and CarPlay rights, which break sideloading.
           codesign --force --deep --sign - --entitlements minimal.plist --timestamp=none "$WORK/Payload/Telegram.app"
 
           mkdir -p out
