@@ -57,7 +57,9 @@ jobs:
           cd /Users/Shared/telegram-ios
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
           found=0
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
+          # The current build outputs the IPA to bazel-bin/Telegram/Telegram.ipa.
+          # Keep the older applebin_* path as a fallback for other Bazel versions.
+          for f in bazel-bin/Telegram/Telegram.ipa bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
             if [ -f "$f" ]; then
               cp "$f" "$GITHUB_WORKSPACE/artifacts/RecodeGram-afat-ios.ipa"
               found=1
@@ -66,13 +68,14 @@ jobs:
           done
           if [ "$found" -ne 1 ]; then
             echo "IPA not found" >&2
-            find bazel-out -name '*.ipa' -maxdepth 12 2>/dev/null | head -20 >&2
+            find . -name '*.ipa' -maxdepth 12 2>/dev/null | head -20 >&2
             exit 1
           fi
           ls -lh "$GITHUB_WORKSPACE/artifacts/RecodeGram-afat-ios.ipa"
-          unzip -l "$GITHUB_WORKSPACE/artifacts/RecodeGram-afat-ios.ipa" | tail -5
+          unzip -l "$GITHUB_WORKSPACE/artifacts/RecodeGram-afat-ios.ipa" | tail -8
           # Extract Info.plist to verify the real client was built
-          unzip -p "$GITHUB_WORKSPACE/artifacts/RecodeGram-afat-ios.ipa" Payload/Telegram.app/Info.plist > "$GITHUB_WORKSPACE/artifacts/Info.plist" || true
+          plist_name=$(unzip -Z1 "$GITHUB_WORKSPACE/artifacts/RecodeGram-afat-ios.ipa" | grep -m1 -E 'Payload/[^/]+\.app/Info\.plist')
+          unzip -p "$GITHUB_WORKSPACE/artifacts/RecodeGram-afat-ios.ipa" "$plist_name" > "$GITHUB_WORKSPACE/artifacts/Info.plist" || true
           plutil -p "$GITHUB_WORKSPACE/artifacts/Info.plist" | grep -E 'CFBundleDisplayName|MinimumOSVersion|CFBundleExecutable' || true
 
       - name: Upload IPA
