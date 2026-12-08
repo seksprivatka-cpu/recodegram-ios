@@ -1,0 +1,59 @@
+name: Make sideload-friendly IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: 'Run id containing the recodegram-ios-ipa artifact'
+        required: true
+        default: '48054736500'
+
+jobs:
+  resign:
+    runs-on: macos-latest
+    steps:
+      - name: Download built IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: recodegram-ios-ipa
+          run-id: ${{ inputs.source_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+
+      - name: Strip restricted entitlements and re-sign ad-hoc
+        run: |
+          set -euxo pipefail
+          cd "$GITHUB_WORKSPACE"
+          ls -lh artifacts
+
+          cat > minimal.plist <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict></dict></plist>
+          EOF
+
+          IPA=$(find artifacts -name '*.ipa' | head -1)
+          WORK=$(mktemp -d)
+          unzip -q "$IPA" -d "$WORK"
+
+          # Sign nested code from the inside out, then the app bundle. An empty
+          # entitlement set removes Telegram's team-specific app group, iCloud,
+          # payments, Siri and CarPlay rights, which break sideloading.
+          while IFS= read -r bundle; do
+            codesign --force --sign - --entitlements minimal.plist --timestamp=none "$bundle"
+          done < <(find "$WORK/Payload/Telegram.app/Frameworks" "$WORK/Payload/Telegram.app/PlugIns" -mindepth 1 -maxdepth 1 \( -name '*.framework' -o -name '*.appex' -o -name '*.bundle' \) -print)
+
+          codesign --force --deep --sign - --entitlements minimal.plist --timestamp=none "$WORK/Payload/Telegram.app"
+
+          mkdir -p out
+          (cd "$WORK" && zip -qry "$GITHUB_WORKSPACE/out/RecodeGram-afat-ios-clean.ipa" Payload SwiftSupport)
+          ls -lh out
+          codesign -d --entitlements :- "$WORK/Payload/Telegram.app" || true
+
+      - name: Upload clean IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: recodegram-ios-ipa-clean
+          path: out/*.ipa
+          if-no-files-found: error
+          retention-days: 90
