@@ -45,9 +45,12 @@ jobs:
           WORK=$(mktemp -d)
           unzip -q "$IPA" -d "$WORK"
 
-          # --deep re-signs all nested frameworks/extensions before the app.
-          # An empty entitlement set removes Telegram's team-specific app group,
-          # iCloud, payments, Siri and CarPlay rights, which break sideloading.
+          # Sign every nested bundle explicitly first: --deep applies --entitlements
+          # only to the outer app, leaving the old team-identifier rights on the
+          # extensions and frameworks. Then sign the app bundle itself.
+          while IFS= read -r -d '' bundle; do
+            codesign --force --sign - --entitlements minimal.plist --timestamp=none "$bundle"
+          done < <(find "$WORK/Payload/Telegram.app/Frameworks" "$WORK/Payload/Telegram.app/PlugIns" -mindepth 1 -maxdepth 1 \( -name '*.framework' -o -name '*.appex' -o -name '*.bundle' \) -print0)
           codesign --force --deep --sign - --entitlements minimal.plist --timestamp=none "$WORK/Payload/Telegram.app"
 
           mkdir -p out
