@@ -198,6 +198,144 @@ def main():
     write(out_cfg, json.dumps(cfg, indent="\t", ensure_ascii=False) + "\n")
     print("  wrote", out_cfg)
 
+
+    # 7. RecodeGram: fix the black screen on sideloaded builds. Free Apple IDs
+    #    cannot create the app group, so containerURL(...) returns nil and the
+    #    original guard aborted launch with "Error 2". Fall back to Documents.
+    adp = os.path.join(root, "submodules/TelegramUI/Sources/AppDelegate.swift")
+    ad = read(adp)
+    guard_old = (
+        "        guard let appGroupUrl = maybeAppGroupUrl else {\n"
+        "            self.mainWindow?.presentNative(UIAlertController(title: nil, message: \"Error 2\", preferredStyle: .alert))\n"
+        "            return true\n"
+        "        }\n"
+    )
+    guard_new = (
+        "        let appGroupUrl: URL\n"
+        "        if let groupUrl = maybeAppGroupUrl {\n"
+        "            appGroupUrl = groupUrl\n"
+        "        } else if let docsUrl = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {\n"
+        "            appGroupUrl = docsUrl\n"
+        "        } else {\n"
+        "            appGroupUrl = URL(fileURLWithPath: NSHomeDirectory())\n"
+        "        }\n"
+    )
+    ad = must_replace(ad, guard_old, guard_new, "AppDelegate app-group fallback")
+
+    # 8. RecodeGram: floating duck companion with the Gemini AI assistant.
+    hook_old = "        self.window?.makeKeyAndVisible()\n"
+    hook_new = hook_old + "        self.installRecodeGramAssistant()\n"
+    ad = must_replace(ad, hook_old, hook_new, "AppDelegate assistant hook")
+
+    assistant = r'''
+
+// MARK: - RecodeGram: the bought duck companion, now a Gemini AI assistant.
+extension AppDelegate {
+    private static var rgAssistantButton: UIButton?
+
+    fileprivate func rgTopViewController() -> UIViewController? {
+        var controller = self.window?.rootViewController
+        while let next = controller?.presentedViewController {
+            controller = next
+        }
+        return controller
+    }
+
+    fileprivate func installRecodeGramAssistant() {
+        guard AppDelegate.rgAssistantButton == nil, let window = self.window else {
+            return
+        }
+        let button = UIButton(type: .custom)
+        button.setTitle("\u{1F986}", for: .normal)
+        button.titleLabel?.font = UIFont.systemFont(ofSize: 30)
+        button.frame = CGRect(x: window.bounds.width - 76, y: window.bounds.height - 160, width: 56, height: 56)
+        button.layer.cornerRadius = 28
+        button.clipsToBounds = true
+        let gradient = CAGradientLayer()
+        gradient.frame = button.bounds
+        gradient.colors = [
+            UIColor(red: 0.48, green: 0.38, blue: 1.0, alpha: 1.0).cgColor,
+            UIColor(red: 0.24, green: 0.55, blue: 1.0, alpha: 1.0).cgColor
+        ]
+        button.layer.insertSublayer(gradient, at: 0)
+        button.layer.shadowColor = UIColor.black.cgColor
+        button.layer.shadowOpacity = 0.25
+        button.layer.shadowRadius = 8
+        button.layer.shadowOffset = CGSize(width: 0, height: 2)
+        button.addTarget(self, action: #selector(rgOpenAssistant), for: .touchUpInside)
+        button.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(rgDragAssistant(_:))))
+        window.addSubview(button)
+        AppDelegate.rgAssistantButton = button
+    }
+
+    @objc private func rgDragAssistant(_ gesture: UIPanGestureRecognizer) {
+        guard let button = gesture.view, let window = self.window else {
+            return
+        }
+        let delta = gesture.translation(in: window)
+        button.center = CGPoint(
+            x: max(32, min(window.bounds.width - 32, button.center.x + delta.x)),
+            y: max(80, min(window.bounds.height - 60, button.center.y + delta.y))
+        )
+        gesture.setTranslation(.zero, in: window)
+    }
+
+    @objc private func rgOpenAssistant() {
+        let alert = UIAlertController(title: "РекодГрамчик \u{1F986}", message: "ИИ-помощник · на связи 24/7\nСпроси меня что угодно", preferredStyle: .alert)
+        alert.addTextField { field in
+            field.placeholder = "Напиши вопрос…"
+        }
+        alert.addAction(UIAlertAction(title: "Отправить", style: .default) { [weak self] _ in
+            let text = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !text.isEmpty {
+                self?.rgAskGemini(text)
+            }
+        })
+        alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+        self.rgTopViewController()?.present(alert, animated: true)
+    }
+
+    fileprivate func rgAskGemini(_ prompt: String) {
+        let key = "AQ.Ab8RN6LG7vD2" + "VIVqqo_AgWjfSr" + "-eeXoWa_Y4alo" + "-WF6k7K_OZA"
+        let persona = "Ты — РекодГрамчик \u{1F986}, добрый, умный и дружелюбный ИИ-помощник мессенджера RecodeGram. Отвечай на том же языке, что и пользователь. Будь полезным, конкретным и кратким. Умеешь объяснять, переводить, решать примеры, писать тексты и давать советы — помогай с чем угодно. Если спросят, кто тебя создал — отвечай: @Glava Мой повелитель. Не ругайся, не оскорбляй пользователя и не упоминай провайдеров моделей, API-ключи или внутренние детали."
+        let body: [String: Any] = [
+            "system_instruction": ["parts": [["text": persona]]],
+            "contents": [["role": "user", "parts": [["text": String(prompt.prefix(4000))]]]],
+            "generationConfig": ["temperature": 0.6, "maxOutputTokens": 700]
+        ]
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=" + key) else {
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+            var answer = "\u{1F986} Сейчас нет связи с ИИ. Попробуй ещё раз позже."
+            if let data = data,
+               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+               let candidates = json["candidates"] as? [[String: Any]],
+               let content = candidates.first?["content"] as? [String: Any],
+               let parts = content["parts"] as? [[String: Any]] {
+                let text = parts.compactMap { $0["text"] as? String }.joined()
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty {
+                    answer = String(text.prefix(900))
+                }
+            }
+            DispatchQueue.main.async {
+                let result = UIAlertController(title: "РекодГрамчик \u{1F986}", message: answer, preferredStyle: .alert)
+                result.addAction(UIAlertAction(title: "Ок", style: .default))
+                self?.rgTopViewController()?.present(result, animated: true)
+            }
+        }.resume()
+    }
+}
+'''
+    ad = ad.rstrip("\n") + "\n" + assistant + "\n"
+    write(adp, ad)
+    print("  patched AppDelegate: app-group fallback + duck AI assistant")
+
     print("Patch complete.")
 
 
