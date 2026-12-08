@@ -10,7 +10,7 @@ on:
 
 jobs:
   resign:
-    runs-on: macos-latest
+    runs-on: macos-14
     permissions:
       actions: read
       contents: read
