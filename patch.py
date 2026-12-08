@@ -93,12 +93,12 @@ def main():
     override = anchor + (
         "\n"
         "            // RecodeGram: force every datacenter to our own MTProto server.\n"
-        "            var recodegramDatacenterAddressOverrides: [NSNumber: MTDatacenterAddress] = [:]\n"
+        "            let recodegramDatacenterAddressOverrides = NSMutableDictionary()\n"
         "            for recodegramDcId in 1...5 {\n"
         '                recodegramDatacenterAddressOverrides[NSNumber(value: recodegramDcId)] = MTDatacenterAddress(ip: "%s", port: %d, preferForMedia: false, restrictToTcp: true, cdn: false, preferForProxy: false, secret: nil)\n'
         % (SERVER_IP, SERVER_PORT)
         + "            }\n"
-        "            apiEnvironment.datacenterAddressOverrides = recodegramDatacenterAddressOverrides\n"
+        "            apiEnvironment.datacenterAddressOverrides = recodegramDatacenterAddressOverrides as? [AnyHashable: Any]\n"
     )
     n = must_replace(n, anchor, override, "datacenter override anchor")
     write(np_, n)
@@ -143,6 +143,49 @@ def main():
             open(pp, "wb").write(updated)
             prov_count += 1
     print("  extended expiration in %d provisioning profiles" % prov_count)
+
+    # 5b. Re-dating the profiles above invalidates their CMS signature, so the
+    #     openssl smime -verify in BuildConfiguration.py now fails. These are fake
+    #     profiles used only for sideloading, so read the embedded plist directly.
+    bc_path = os.path.join(root, "build-system/Make/BuildConfiguration.py")
+    bc = read(bc_path)
+    helper = (
+        '\ndef extract_profile_plist(file_path):\n'
+        '    # RecodeGram: the bundled fake profiles are re-dated by patch.py, which\n'
+        '    # invalidates their CMS signature. rules_apple/plisttool only reads the\n'
+        '    # plist payload, so extract the embedded XML directly.\n'
+        '    with open(file_path, "rb") as profile_file:\n'
+        '        profile_bytes = profile_file.read()\n'
+        '    start = profile_bytes.find(b"<?xml")\n'
+        '    end = profile_bytes.find(b"</plist>", start) if start >= 0 else -1\n'
+        '    if start < 0 or end < 0:\n'
+        '        raise Exception("Unable to extract plist from " + file_path)\n'
+        '    return profile_bytes[start:end + len(b"</plist>")]\n'
+        '\n\n'
+    )
+    bc = must_replace(
+        bc,
+        "def copy_profiles_from_directory(",
+        helper + "def copy_profiles_from_directory(",
+        "BuildConfiguration helper insertion",
+    )
+    smime_call = (
+        "            profile_data = run_executable_with_output('openssl', arguments=[\n"
+        "                'smime',\n"
+        "                '-inform',\n"
+        "                'der',\n"
+        "                '-verify',\n"
+        "                '-noverify',\n"
+        "                '-in',\n"
+        "                file_path\n"
+        "            ], decode=False, stderr_to_stdout=False, check_result=True)"
+    )
+    bc = must_replace(
+        bc, smime_call, "            profile_data = extract_profile_plist(file_path)",
+        "BuildConfiguration smime bypass", expected=2,
+    )
+    write(bc_path, bc)
+    print("  bypassed provisioning profile signature check in BuildConfiguration.py")
 
     # 6. Build configuration: RecodeGram API credentials, keep fake-signing team id.
     cp = os.path.join(root, "build-system/appstore-configuration.json")
