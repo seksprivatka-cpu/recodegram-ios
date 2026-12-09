@@ -374,6 +374,25 @@ extension AppDelegate {
     write(clp, cl)
     print("  patched tab bar title: RecodeGram")
 
+
+    # 12. RecodeGram: faster media transfer. More parallel parts and larger
+    #     upload/download chunks cut the number of round-trips per file.
+    mup = os.path.join(root, "submodules/TelegramCore/Sources/Network/MultipartUpload.swift")
+    mu = read(mup)
+    mu = must_replace(mu, "            self.parallelParts = 30\n", "            self.parallelParts = 40\n", "upload parallel parts (high)")
+    mu = must_replace(mu, "            self.parallelParts = 3\n", "            self.parallelParts = 8\n", "upload parallel parts (default)")
+    mu = must_replace(mu, "                        self.defaultPartSize = 16 * 1024\n", "                        self.defaultPartSize = 64 * 1024\n", "upload normal part size")
+    write(mup, mu)
+
+    mfp = os.path.join(root, "submodules/TelegramCore/Sources/Network/MultipartFetch.swift")
+    mf = read(mfp)
+    mf = must_replace(mf,
+        "                self.defaultPartSize = 16 * 1024\n                self.parallelParts = 4 * 4\n",
+        "                self.defaultPartSize = 32 * 1024\n                self.parallelParts = 8 * 4\n",
+        "download small file parts")
+    write(mfp, mf)
+    print("  patched media transfer speed: more parallel upload/download parts")
+
     print("Patch complete.")
 
 
