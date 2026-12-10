@@ -222,6 +222,19 @@ def main():
     )
     ad = must_replace(ad, guard_old, guard_new, "AppDelegate app-group fallback")
 
+    # Background URLSession must not reference a non-existent app group. On
+    # free/ESign builds the group entitlement is absent, and setting an
+    # unentitled sharedContainerIdentifier fails/aborts launch before any root
+    # controller is installed -> black screen with no network traffic.
+    sc_old = "        configuration.sharedContainerIdentifier = appGroupName\n"
+    sc_new = (
+        "        // RecodeGram: sideloaded builds have no App Group entitlement.\n"
+        "        if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) != nil {\n"
+        "            configuration.sharedContainerIdentifier = appGroupName\n"
+        "        }\n"
+    )
+    ad = must_replace(ad, sc_old, sc_new, "AppDelegate background session app-group guard")
+
     # 8. RecodeGram: floating duck companion with the Gemini AI assistant.
     hook_old = "        self.window?.makeKeyAndVisible()\n"
     hook_new = hook_old + "        self.installRecodeGramAssistant()\n"
@@ -392,6 +405,56 @@ extension AppDelegate {
         "download small file parts")
     write(mfp, mf)
     print("  patched media transfer speed: more parallel upload/download parts")
+
+    # 13. RecodeGram: launch diagnostics + install the root controller without
+    #     waiting for isReady. On sideloads isReady may never emit true, leaving
+    #     a themed (black) window with no UI and no MTProto traffic.
+    rg = [
+        ("        let launchStartTime = CFAbsoluteTimeGetCurrent()\n",
+         "        let launchStartTime = CFAbsoluteTimeGetCurrent()\n"
+         "        NSLog(\"[RG-LAUNCH] 0 didFinishLaunching begin\")\n",
+         "rg launch 0"),
+        ("        var isDebugConfiguration = false\n",
+         "        NSLog(\"[RG-LAUNCH] 1 appGroupUrl=%@ maybeNil=%d\", appGroupUrl.path, maybeAppGroupUrl == nil ? 1 : 0)\n"
+         "        var isDebugConfiguration = false\n",
+         "rg launch 1"),
+        ("        self.window?.makeKeyAndVisible()\n",
+         "        self.window?.makeKeyAndVisible()\n"
+         "        NSLog(\"[RG-LAUNCH] 2 window visible; rootVC=%@ frame=%@\", String(describing: self.window?.rootViewController), NSStringFromCGRect(self.window?.bounds ?? .zero))\n",
+         "rg launch 2"),
+        ("        let sharedContextSignal = currentPresentationDataAndSettings(accountManager: accountManager, systemUserInterfaceStyle: systemUserInterfaceStyle)\n",
+         "        NSLog(\"[RG-LAUNCH] 3 before sharedContextSignal\")\n"
+         "        let sharedContextSignal = currentPresentationDataAndSettings(accountManager: accountManager, systemUserInterfaceStyle: systemUserInterfaceStyle)\n",
+         "rg launch 3"),
+        ("                let isReady = context.isReady.get()\n",
+         "                NSLog(\"[RG-LAUNCH] 4 authorized context; installing root now (isReady may follow)\")\n"
+         "                self.mainWindow.debugAction = nil\n"
+         "                self.mainWindow.viewController = context.rootController\n"
+         "                self.mainWindow.topLevelOverlayControllers = [context.sharedApplicationContext.overlayMediaController, context.notificationController]\n"
+         "                (context.context.sharedContext as? SharedAccountContextImpl)?.notificationController = context.notificationController\n"
+         "                let isReady = context.isReady.get()\n",
+         "rg fix authorized root"),
+        ("                let isReady: Signal<Bool, NoError> = context.isReady.get()\n",
+         "                NSLog(\"[RG-LAUNCH] 5 auth context; presenting login root now\")\n"
+         "                progressDisposable.dispose()\n"
+         "                self.mainWindow.present(context.rootController, on: .root)\n"
+         "                let isReady: Signal<Bool, NoError> = context.isReady.get()\n",
+         "rg fix auth root"),
+        ("        let _ = self.urlSession(identifier: \"\\(baseAppBundleId).backroundSession\")\n",
+         "        NSLog(\"[RG-LAUNCH] 6 before background URLSession\")\n"
+         "        let _ = self.urlSession(identifier: \"\\(baseAppBundleId).backroundSession\")\n"
+         "        Queue.mainQueue().after(3.0) {\n"
+         "            NSLog(\"[RG-LAUNCH] 7 watchdog mainWindowVC=%@ windowRoot=%@ authCtx=%d ctx=%d\",\n"
+         "                  String(describing: self.mainWindow?.viewController),\n"
+         "                  String(describing: self.window?.rootViewController),\n"
+         "                  self.authContextValue != nil ? 1 : 0, self.contextValue != nil ? 1 : 0)\n"
+         "        }\n",
+         "rg launch watchdog"),
+    ]
+    for old, new, label in rg:
+        ad = must_replace(ad, old, new, label)
+    write(adp, ad)
+    print("  patched AppDelegate: launch diagnostics + immediate root presentation")
 
     print("Patch complete.")
 
