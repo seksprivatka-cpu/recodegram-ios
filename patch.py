@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Patch Telegram-iOS (gramsrv snapshot) into a RecodeGram iOS build.
 
 Usage: python3 patch.py /path/to/telegram-ios
@@ -456,8 +456,34 @@ extension AppDelegate {
     write(adp, ad)
     print("  patched AppDelegate: launch diagnostics + immediate root presentation")
 
+    # 14. RecodeGram: unlock message translation for every user, like Android.
+    #     Our own server answers messages.translateText for free accounts, so the
+    #     Telegram Premium gate in the UI must not hide the translate panel/button.
+    tcp = os.path.join(root, "submodules/TelegramUI/Sources/ChatControllerContentData.swift")
+    tc = read(tcp)
+    tc = must_replace(
+        tc,
+        "                        if (isPremium || maybeSuggestPremium || hasAutoTranslate) && !isHidden {\n",
+        "                        if !isHidden {\n",
+        "unlock translation panel",
+    )
+    write(tcp, tc)
+
+    tnp = os.path.join(root, "submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift")
+    tn = read(tnp)
+    tn = must_replace(
+        tn,
+        "        var translationAvailable = isPremium\n",
+        "        var translationAvailable = true\n",
+        "unlock translation button",
+        expected=2,
+    )
+    write(tnp, tn)
+    print("  unlocked translation for all users (no Premium required)")
+
     print("Patch complete.")
 
 
 if __name__ == "__main__":
     main()
+
