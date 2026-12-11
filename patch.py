@@ -420,7 +420,7 @@ extension AppDelegate {
          "rg launch 1"),
         ("        self.window?.makeKeyAndVisible()\n",
          "        self.window?.makeKeyAndVisible()\n"
-         "        NSLog(\"[RG-LAUNCH] 2 window visible; rootVC=%@ frame=%@\", String(describing: self.window?.rootViewController), NSStringFromCGRect(self.window?.bounds ?? .zero))\n",
+         "        NSLog(\"[RG-LAUNCH] 2 window visible; rootVC=%@ frame=%@\", String(describing: self.window?.rootViewController), String(describing: self.window?.bounds ?? .zero))\n",
          "rg launch 2"),
         ("        let sharedContextSignal = currentPresentationDataAndSettings(accountManager: accountManager, systemUserInterfaceStyle: systemUserInterfaceStyle)\n",
          "        NSLog(\"[RG-LAUNCH] 3 before sharedContextSignal\")\n"
