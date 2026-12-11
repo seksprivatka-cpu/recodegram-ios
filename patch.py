@@ -238,6 +238,8 @@ def main():
     # RecodeGram: no floating duck on iOS. The companion lives in settings,
     # exactly like the free Android one; it must not overlay the launch window.
     print("  skipped floating duck on iOS (settings-only)")
+    write(adp, ad)
+    print("  patched AppDelegate: app-group fallback, no floating duck")
 
 
     # 9. RecodeGram: allow video messages up to 5 minutes (Android limit).
