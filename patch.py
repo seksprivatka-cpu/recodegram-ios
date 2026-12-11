@@ -237,6 +237,73 @@ def main():
 
     # RecodeGram: no floating duck on iOS. The companion lives in settings,
     # exactly like the free Android one; it must not overlay the launch window.
+    # RecodeGram: crash reporter for sideloaded builds. Records the last
+    # uncaught exception and launch stage to Documents/recodegram_launch.log,
+    # and shows it as an alert on the next launch so a crash can be diagnosed.
+    stage_anchor = "        precondition(!testIsLaunched)\n        testIsLaunched = true\n"
+    stage_new = (
+        "        precondition(!testIsLaunched)\n"
+        "        testIsLaunched = true\n"
+        "\n"
+        "        // RecodeGram: crash reporter for sideloaded builds.\n"
+        "        let rgCrashPath = NSHomeDirectory() + \"/Documents/recodegram_launch.log\"\n"
+        "        func rgLog(_ line: String) {\n"
+        "            let payload = (line + \"\\n\").data(using: .utf8)!\n"
+        "            if let handle = FileHandle(forWritingAtPath: rgCrashPath) {\n"
+        "                handle.seekToEndOfFile()\n"
+        "                handle.write(payload)\n"
+        "                handle.closeFile()\n"
+        "            } else {\n"
+        "                try? payload.write(to: URL(fileURLWithPath: rgCrashPath))\n"
+        "            }\n"
+        "        }\n"
+        "        NSSetUncaughtExceptionHandler { exception in\n"
+        "            rgLog(\"EXCEPTION: \" + exception.name.rawValue + \" / \" + (exception.reason ?? \"\"))\n"
+        "            rgLog(\"STACK: \" + exception.callStackSymbols.joined(separator: \" | \"))\n"
+        "        }\n"
+        "        rgLog(\"LAUNCH \" + Date().description)\n"
+        "        if let previous = try? String(contentsOfFile: rgCrashPath, encoding: .utf8), !previous.isEmpty {\n"
+        "            let report = String(previous.suffix(1800))\n"
+        "            try? FileManager.default.removeItem(atPath: rgCrashPath)\n"
+        "            Queue.mainQueue().after(1.5) {\n"
+        "                let alert = UIAlertController(title: \"RecodeGram crash log\", message: report, preferredStyle: .alert)\n"
+        "                alert.addAction(UIAlertAction(title: \"OK\", style: .default, handler: nil))\n"
+        "                self.mainWindow?.presentNative(alert)\n"
+        "            }\n"
+        "        }\n"
+    )
+    ad = must_replace(ad, stage_anchor, stage_new, "crash reporter install")
+
+    marks = [
+        ("        let launchStartTime = CFAbsoluteTimeGetCurrent()\n",
+         "        let launchStartTime = CFAbsoluteTimeGetCurrent()\n        rgLog(\"stage 0 didFinishLaunching\")\n", "rg stage 0"),
+        ("        var isDebugConfiguration = false\n",
+         "        rgLog(\"stage 1 appGroupUrl \" + appGroupUrl.path)\n        var isDebugConfiguration = false\n", "rg stage 1"),
+        ("        self.window?.makeKeyAndVisible()\n",
+         "        self.window?.makeKeyAndVisible()\n        rgLog(\"stage 2 window visible\")\n", "rg stage 2"),
+        ("        let sharedContextSignal = currentPresentationDataAndSettings(accountManager: accountManager, systemUserInterfaceStyle: systemUserInterfaceStyle)\n",
+         "        rgLog(\"stage 3 before shared context\")\n        let sharedContextSignal = currentPresentationDataAndSettings(accountManager: accountManager, systemUserInterfaceStyle: systemUserInterfaceStyle)\n", "rg stage 3"),
+    ]
+    for old, new, label in marks:
+        ad = must_replace(ad, old, new, label)
+
+    # ---------- 2. Install root immediately, without the old double-present ----------
+    # The stock flow waits for context.isReady, which never fires on sideloads,
+    # leaving a black window. Feeding an immediate `true` through the SAME stock
+    # handler installs the root exactly once (no second present -> no crash).
+    ad = must_replace(
+        ad,
+        "                let isReady = context.isReady.get()\n",
+        "                let isReady = single(true, NoError.self)\n",
+        "authorized root ready immediate",
+    )
+    ad = must_replace(
+        ad,
+        "                let isReady: Signal<Bool, NoError> = context.isReady.get()\n",
+        "                let isReady: Signal<Bool, NoError> = single(true, NoError.self)\n",
+        "auth root ready immediate",
+    )
+
     print("  skipped floating duck on iOS (settings-only)")
     write(adp, ad)
     print("  patched AppDelegate: app-group fallback, no floating duck")
