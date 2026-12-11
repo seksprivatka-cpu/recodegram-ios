@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Patch Telegram-iOS (gramsrv snapshot) into a RecodeGram iOS build.
 
 Usage: python3 patch.py /path/to/telegram-ios
