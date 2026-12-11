@@ -464,7 +464,7 @@ extension AppDelegate {
     tc = must_replace(
         tc,
         "                        if (isPremium || maybeSuggestPremium || hasAutoTranslate) && !isHidden {\n",
-        "                        if !isHidden {\n",
+        "                        _ = maybeSuggestPremium\n                        if !isHidden {\n",
         "unlock translation panel",
     )
     write(tcp, tc)
