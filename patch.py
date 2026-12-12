@@ -398,6 +398,16 @@ def main():
     write(tnp, tn)
     print("  unlocked translation for all users (no Premium required)")
 
+    # 15. RecodeGram: replace iOS app icons with the new brand avatar.
+    icons_zip = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ios_icons.zip")
+    if os.path.exists(icons_zip):
+        import zipfile
+        with zipfile.ZipFile(icons_zip) as z:
+            z.extractall(root)
+        print("  replaced iOS app icons with RecodeGram avatar")
+    else:
+        print("  ios_icons.zip not present; keeping stock app icons")
+
     print("Patch complete.")
 
 
