@@ -450,6 +450,22 @@ def main():
     write(mpc, mc)
     print("  extended tag color palette with burgundy and more colors")
 
+    # 17. RecodeGram: hide "main" attach-menu bots in the paperclip menu.
+    cam = os.path.join(root, "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift")
+    ca = read(cam)
+    ca = must_replace(
+        ca,
+        "                for bot in attachMenuBots.reversed() {\n                    var peerType = peerType\n",
+        "                for bot in attachMenuBots.reversed() {\n"
+        "                    // RecodeGram: hide the junk \"main\" attach bot.\n"
+        "                    if bot.shortName.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(\"main\") == .orderedSame {\n"
+        "                        continue\n"
+        "                    }\n"
+        "                    var peerType = peerType\n",
+        "filter main attach bots",
+    )
+    write(cam, ca)
+
     print("Patch complete.")
 
 
