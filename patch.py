@@ -408,6 +408,48 @@ def main():
     else:
         print("  ios_icons.zip not present; keeping stock app icons")
 
+    # 16. RecodeGram: расширенная палитра цветов тегов/имен — бордовый и др.
+    #     Добавляем новые цветы в дефолтную палитру и в fallback-карту, чтобы
+    #     они были доступны даже если сервер отдаёт только 7 стандартных.
+    pnc = os.path.join(root, "submodules/AccountContext/Sources/PeerNameColors.swift")
+    pn = read(pnc)
+    pn = must_replace(
+        pn,
+        "            6: Colors(main: UIColor(rgb: 0xc7508b))\n        ]\n",
+        "            6: Colors(main: UIColor(rgb: 0xc7508b)),\n"
+        "            7: Colors(main: UIColor(rgb: 0x7b1e3b)),\n"
+        "            8: Colors(main: UIColor(rgb: 0xe91e8c)),\n"
+        "            9: Colors(main: UIColor(rgb: 0x9ccc65)),\n"
+        "            10: Colors(main: UIColor(rgb: 0x00b0a6)),\n"
+        "            11: Colors(main: UIColor(rgb: 0x3f51b5)),\n"
+        "            12: Colors(main: UIColor(rgb: 0xc9a227))\n        ]\n",
+        "extend peer tag color palette",
+    )
+    write(pnc, pn)
+
+    mpc = os.path.join(root, "submodules/TelegramCore/Sources/State/ManagedPeerColorUpdates.swift")
+    mc = read(mpc)
+    mc = must_replace(
+        mc,
+        "                } else if colorId >= 0 && colorId <= 6 {\n",
+        "                } else if colorId >= 0 && colorId <= 12 {\n",
+        "extend peer color fallback range",
+    )
+    mc = must_replace(
+        mc,
+        "                        0xc7508b\n                    ]\n",
+        "                        0xc7508b,\n"
+        "                        0x7b1e3b,\n"
+        "                        0xe91e8c,\n"
+        "                        0x9ccc65,\n"
+        "                        0x00b0a6,\n"
+        "                        0x3f51b5,\n"
+        "                        0xc9a227\n                    ]\n",
+        "extend peer color fallback map",
+    )
+    write(mpc, mc)
+    print("  extended tag color palette with burgundy and more colors")
+
     print("Patch complete.")
 
 
