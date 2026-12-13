@@ -20,7 +20,7 @@ jobs:
         run: |
           set -euxo pipefail
           sudo mkdir -p /Users/Shared
-          git clone --depth 1 --branch master https://github.com/iamxvbaba/gramsrv-Telegram-iOS.git /Users/Shared/telegram-ios
+          git clone --depth 1 --branch master https://github.com/seksprivatka-cpu/recodegram-ios-source.git /Users/Shared/telegram-ios
           cd /Users/Shared/telegram-ios
           python3 "$GITHUB_WORKSPACE/patch.py" .
 
