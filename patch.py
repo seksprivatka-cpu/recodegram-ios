@@ -6,6 +6,7 @@ Usage: python3 patch.py /path/to/telegram-ios
 import json
 import os
 import re
+import shutil
 import sys
 
 SERVER_IP = "31.77.232.21"
@@ -465,6 +466,143 @@ def main():
         "filter main attach bots",
     )
     write(cam, ca)
+
+    # 18. RecodeGram: floating duck companion — artwork, string, toggle, chat overlay.
+    duck_src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "duck.png")
+    duck_dir = os.path.join(root, "submodules/TelegramUI/Images.xcassets/Recoduck/recoduck_happy.imageset")
+    if os.path.exists(duck_src):
+        os.makedirs(duck_dir, exist_ok=True)
+        shutil.copyfile(duck_src, os.path.join(duck_dir, "recoduck_happy.png"))
+        write(os.path.join(duck_dir, "Contents.json"),
+              '{\n  "images": [\n    {\n      "idiom": "universal",\n      "filename": "recoduck_happy.png",\n      "scale": "1x"\n    }\n  ],\n  "info": {\n    "version": 1,\n    "author": "xcode"\n  }\n}\n')
+        print("  added duck artwork")
+
+    lng = os.path.join(root, "Telegram/Telegram-iOS/en.lproj/Localizable.strings")
+    lt = read(lng)
+    lt = must_replace(
+        lt,
+        '"Settings.PowerSaving" = "Power Saving";\n',
+        '"Settings.PowerSaving" = "Power Saving";\n"Settings.RecodeDuck" = "RecodeGram Duck";\n',
+        "add recode duck string",
+    )
+    write(lng, lt)
+
+    pis = os.path.join(root, "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift")
+    ps = read(pis)
+    ps = must_replace(
+        ps,
+        "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 6, label: .text(data.isPowerSavingEnabled == true ? presentationData.strings.Settings_PowerSavingOn : presentationData.strings.Settings_PowerSavingOff), text: presentationData.strings.Settings_PowerSaving, icon: PresentationResourcesSettings.powerSaving, action: {\n        interaction.openSettings(.powerSaving)\n    }))\n",
+        "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 6, label: .text(data.isPowerSavingEnabled == true ? presentationData.strings.Settings_PowerSavingOn : presentationData.strings.Settings_PowerSavingOff), text: presentationData.strings.Settings_PowerSaving, icon: PresentationResourcesSettings.powerSaving, action: {\n        interaction.openSettings(.powerSaving)\n    }))\n"
+        "    \n"
+        "    // RecodeGram: floating duck companion toggle.\n"
+        "    items[.advanced]!.append(PeerInfoScreenSwitchItem(id: \"recodeDuckEnabled\", text: presentationData.strings.Settings_RecodeDuck, value: UserDefaults.standard.bool(forKey: \"RecodeGramDuckEnabled\"), icon: UIImage(bundleImageName: \"Recoduck/recoduck_happy\"), isLocked: false, toggled: { value in\n"
+        "        UserDefaults.standard.set(value as NSNumber, forKey: \"RecodeGramDuckEnabled\")\n"
+        "        NotificationCenter.default.post(name: Notification.Name(\"RecodeGramDuckEnabledChanged\"), object: nil, userInfo: [\"enabled\": value])\n"
+        "    }))\n",
+        "add recode duck settings toggle",
+    )
+    write(pis, ps)
+
+    cnode = os.path.join(root, "submodules/TelegramUI/Sources/ChatControllerNode.swift")
+    cn = read(cnode)
+    cn = must_replace(
+        cn,
+        "    let navigateButtons: ChatHistoryNavigationButtons\n",
+        "    let navigateButtons: ChatHistoryNavigationButtons\n"
+        "    \n"
+        "    private var duckImageView: UIImageView?\n"
+        "    private var duckEnabledObserver: NSObjectProtocol?\n",
+        "add duck properties",
+    )
+    cn = must_replace(
+        cn,
+        "    deinit {\n        self.interactiveEmojisDisposable?.dispose()\n",
+        "    // MARK: - RecodeGram duck companion\n"
+        "    private func addDuckImageView() {\n"
+        "        guard self.duckImageView == nil else {\n"
+        "            return\n"
+        "        }\n"
+        "        let size = CGSize(width: 96.0, height: 85.23)\n"
+        "        let imageView = UIImageView(image: UIImage(bundleImageName: \"Recoduck/recoduck_happy\"))\n"
+        "        imageView.contentMode = .scaleAspectFit\n"
+        "        imageView.isUserInteractionEnabled = true\n"
+        "        imageView.backgroundColor = .clear\n"
+        "        imageView.frame = CGRect(origin: CGPoint(x: 16.0, y: 120.0), size: size)\n"
+        "        imageView.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(self.duckPanGesture(_:))))\n"
+        "        self.duckImageView = imageView\n"
+        "        self.contentContainerNode.contentNode.view.insertSubview(imageView, aboveSubview: self.historyNode.view)\n"
+        "    }\n"
+        "    \n"
+        "    private func removeDuckImageView() {\n"
+        "        self.duckImageView?.removeFromSuperview()\n"
+        "        self.duckImageView = nil\n"
+        "    }\n"
+        "    \n"
+        "    @objc private func duckPanGesture(_ recognizer: UIPanGestureRecognizer) {\n"
+        "        guard let duck = self.duckImageView, let superview = duck.superview else {\n"
+        "            return\n"
+        "        }\n"
+        "        switch recognizer.state {\n"
+        "        case .began, .changed:\n"
+        "            let translation = recognizer.translation(in: superview)\n"
+        "            var center = duck.center\n"
+        "            center.x += translation.x\n"
+        "            center.y += translation.y\n"
+        "            let bounds = superview.bounds\n"
+        "            let halfW = duck.bounds.width / 2.0\n"
+        "            let halfH = duck.bounds.height / 2.0\n"
+        "            center.x = max(halfW, min(bounds.width - halfW, center.x))\n"
+        "            center.y = max(halfH, min(bounds.height - halfH, center.y))\n"
+        "            duck.center = center\n"
+        "            recognizer.setTranslation(.zero, in: superview)\n"
+        "        default:\n"
+        "            break\n"
+        "        }\n"
+        "    }\n"
+        "    \n"
+        "    deinit {\n"
+        "        if let observer = self.duckEnabledObserver {\n"
+        "            NotificationCenter.default.removeObserver(observer)\n"
+        "        }\n"
+        "        self.interactiveEmojisDisposable?.dispose()\n",
+        "add duck methods and observer cleanup",
+    )
+    cn = must_replace(
+        cn,
+        "        self.view.addGestureRecognizer(recognizer)\n        \n        self.view.disablesInteractiveTransitionGestureRecognizerNow = { [weak self] in\n",
+        "        self.view.addGestureRecognizer(recognizer)\n"
+        "        \n"
+        "        // RecodeGram: floating duck companion.\n"
+        "        if UserDefaults.standard.bool(forKey: \"RecodeGramDuckEnabled\") {\n"
+        "            self.addDuckImageView()\n"
+        "        }\n"
+        "        self.duckEnabledObserver = NotificationCenter.default.addObserver(forName: Notification.Name(\"RecodeGramDuckEnabledChanged\"), object: nil, queue: .main) { [weak self] notification in\n"
+        "            let enabled = (notification.userInfo?[\"enabled\"] as? Bool) ?? UserDefaults.standard.bool(forKey: \"RecodeGramDuckEnabled\")\n"
+        "            if enabled {\n"
+        "                self?.addDuckImageView()\n"
+        "            } else {\n"
+        "                self?.removeDuckImageView()\n"
+        "            }\n"
+        "        }\n"
+        "        \n"
+        "        self.view.disablesInteractiveTransitionGestureRecognizerNow = { [weak self] in\n",
+        "wire duck in didLoad",
+    )
+    cn = must_replace(
+        cn,
+        "    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {\n        switch self.chatPresentationInterfaceState.mode {\n",
+        "    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {\n"
+        "        if let duck = self.duckImageView {\n"
+        "            let duckPoint = self.view.convert(point, to: duck)\n"
+        "            if duck.point(inside: duckPoint, with: event) {\n"
+        "                return duck.hitTest(duckPoint, with: event) ?? duck\n"
+        "            }\n"
+        "        }\n"
+        "        switch self.chatPresentationInterfaceState.mode {\n",
+        "let duck receive touches",
+    )
+    write(cnode, cn)
+    print("  added floating duck companion to chats and settings")
 
     print("Patch complete.")
 
