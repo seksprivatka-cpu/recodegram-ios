@@ -664,7 +664,7 @@ def main():
     mes = must_replace(mes, "                isFormattingLocked: !state.isPremium,\n", "                isFormattingLocked: false,\n", "story caption formatting unlocked")
     mes = must_replace(mes, "            guard self.context.isPremium else {\n", "            guard true else {\n", "story links unlocked")
     mes = must_replace(mes, "        let hasPremium = self.context.isPremium\n", "        let hasPremium = true\n", "story editor premium flag")
-    mes = must_replace(mes, "if case let .user(user) = peer, !user.isPremium && privacy.timeout != 86400 {\n", "if case let .user(user) = peer, false && privacy.timeout != 86400 {\n", "story expiration durations unlocked")
+    mes = must_replace(mes, "if case let .user(user) = peer, !user.isPremium && privacy.timeout != 86400 {\n", "if case .user = peer, false && privacy.timeout != 86400 {\n", "story expiration durations unlocked")
     write(mesp, mes)
 
     svlp = os.path.join(root, "submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetViewListComponent.swift")
