@@ -614,7 +614,7 @@ def main():
         "story posting available for all")
     cl = must_replace(cl,
         "        case .premium:\n            if !self.isPremium {\n                premiumNeeded = true\n            }\n",
-        "        case .premium:\n            break\n",
+        "        case .premium:\n            premiumNeeded = self.isPremium && !self.isPremium\n",
         "story posting premium tooltip off")
     write(clp, cl)
 
