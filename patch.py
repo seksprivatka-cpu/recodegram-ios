@@ -737,7 +737,7 @@ def main():
     #     as a text credibility badge and appended to the profile status line.
     badge_helper = (
         '\nprivate func recodeGramBadgeText(mask: Int32) -> String {\n'
-        '    let roles = ["", "\\u041c\\u043e\\u0434\\u0435\\u0440\\u0430\\u0442\\u043e\\u0440", "\\u0410\\u0434\\u043c\\u0438\\u043d", "\\u041f\\u043e\\u0434\\u0434\\u0435\\u0440\\u0436\\u043a\\u0430", "\\u0422\\u0438\\u043a\\u0422\\u043e\\u043a\\u0435\\u0440"]\n'
+        '    let roles = ["", "Модератор", "Админ", "Поддержка", "ТикТокер"]\n'
         '    let roleId = Int(mask & 0xF)\n'
         '    var parts: [String] = []\n'
         '    if roleId > 0 && roleId < roles.count {\n'
