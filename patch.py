@@ -604,6 +604,188 @@ def main():
     write(cnode, cn)
     print("  added floating duck companion to chats and settings")
 
+    # 19. RecodeGram: stories for every user (no Telegram Premium). Our server
+    #     answers the premium-only RPCs, so the client gates must not hide them.
+    clp = os.path.join(root, "submodules/ChatListUI/Sources/ChatListController.swift")
+    cl = read(clp)
+    cl = must_replace(cl,
+        "        case .premium:\n            return self.isPremium\n",
+        "        case .premium:\n            return true\n",
+        "story posting available for all")
+    cl = must_replace(cl,
+        "        case .premium:\n            if !self.isPremium {\n                premiumNeeded = true\n            }\n",
+        "        case .premium:\n            break\n",
+        "story posting premium tooltip off")
+    write(clp, cl)
+
+    acp = os.path.join(root, "submodules/AccountContext/Sources/AccountContext.swift")
+    ac = read(acp)
+    ac = must_replace(ac,
+        'return StoriesConfiguration(posting: .disabled, captionEntities: .premium, venueSearchBot: "foursquare")',
+        'return StoriesConfiguration(posting: .enabled, captionEntities: .enabled, venueSearchBot: "foursquare")',
+        "stories config default")
+    ac = must_replace(ac,
+        '                case "premium":\n                    posting = .premium',
+        '                case "premium":\n                    posting = .enabled',
+        "stories posting premium config")
+    ac = must_replace(ac,
+        "                default:\n                    posting = .disabled\n",
+        "                default:\n                    posting = .enabled\n",
+        "stories posting default branch")
+    ac = must_replace(ac,
+        "            } else {\n                posting = .disabled\n            }\n",
+        "            } else {\n                posting = .enabled\n            }\n",
+        "stories posting fallback")
+    ac = must_replace(ac,
+        "                default:\n                    captionEntities = .premium\n                }\n            } else {\n                captionEntities = .premium\n            }\n",
+        "                default:\n                    captionEntities = .enabled\n                }\n            } else {\n                captionEntities = .enabled\n            }\n",
+        "stories caption entities for all")
+    write(acp, ac)
+
+    pidp = os.path.join(root, "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoData.swift")
+    pid = read(pidp)
+    pid = must_replace(pid, "    return .single(true)\n", "    return .single(false)\n", "story posting no premium requirement")
+    pid = must_replace(pid,
+        "            if case .premiumRequired = status {\n                return true\n            } else {\n                return false\n            }\n",
+        "            if case .premiumRequired = status {\n                return false\n            } else {\n                return false\n            }\n",
+        "story premiumRequired status")
+    write(pidp, pid)
+
+    pisp = os.path.join(root, "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift")
+    pis = read(pisp)
+    pis = must_replace(pis,
+        "                if let data = self.data, !data.isPremiumRequiredForStoryPosting || data.accountIsPremium, case let .channel(channel) = data.peer, channel.hasPermission(.postStories) {",
+        "                if let data = self.data, case let .channel(channel) = data.peer, channel.hasPermission(.postStories) {",
+        "profile post-story button for all")
+    write(pisp, pis)
+
+    mesp = os.path.join(root, "submodules/TelegramUI/Components/MediaEditorScreen/Sources/MediaEditorScreen.swift")
+    mes = read(mesp)
+    mes = must_replace(mes, "                isFormattingLocked: !state.isPremium,\n", "                isFormattingLocked: false,\n", "story caption formatting unlocked")
+    mes = must_replace(mes, "            guard self.context.isPremium else {\n", "            guard true else {\n", "story links unlocked")
+    mes = must_replace(mes, "        let hasPremium = self.context.isPremium\n", "        let hasPremium = true\n", "story editor premium flag")
+    mes = must_replace(mes, "if case let .user(user) = peer, !user.isPremium && privacy.timeout != 86400 {\n", "if case let .user(user) = peer, false && privacy.timeout != 86400 {\n", "story expiration durations unlocked")
+    write(mesp, mes)
+
+    svlp = os.path.join(root, "submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetViewListComponent.swift")
+    svl = read(svlp)
+    svl = must_replace(svl,
+        "                if component.hasPremium {\n                    text = component.strings.Story_ViewList_NotFullyRecorded\n",
+        "                if true {\n                    text = component.strings.Story_ViewList_NotFullyRecorded\n",
+        "story view list for all")
+    svl = must_replace(svl, "highlightAction: component.hasPremium ? nil :", "highlightAction: true ? nil :", "story view list highlight")
+    svl = must_replace(svl, "tapAction: component.hasPremium ? nil :", "tapAction: true ? nil :", "story view list tap")
+    write(svlp, svl)
+
+    scp = os.path.join(root, "submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift")
+    sc = read(scp)
+    sc = must_replace(sc,
+        "                            if accountUser.isPremium {\n                                self.sendMessageContext.requestStealthMode(view: self)\n                            } else {\n                                self.presentStealthModeUpgradeScreen()\n                            }\n",
+        "                            if true {\n                                self.sendMessageContext.requestStealthMode(view: self)\n                            } else {\n                                self.presentStealthModeUpgradeScreen()\n                            }\n",
+        "story stealth mode for all", expected=2)
+    write(scp, sc)
+    print("  unlocked stories for all users")
+
+    # 20. RecodeGram: TON -> "Gram (TON)". Keep dictionary keys and URLs intact.
+    cfp = os.path.join(root, "submodules/TelegramStringFormatting/Sources/CurrencyFormat.swift")
+    cf = read(cfp)
+    cf = must_replace(cf, '        symbol: "TON",\n', '        symbol: "Gram (TON)",\n', "TON display symbol")
+    write(cfp, cf)
+
+    comp = os.path.join(root, "submodules/GraphCore/Sources/Models/ColorMode.swift")
+    cm = read(comp)
+    cm = must_replace(cm, '        revenueInTon: "Revenue in TON",', '        revenueInTon: "Revenue in Gram (TON)",', "revenue in TON label")
+    write(comp, cm)
+
+    lcp = os.path.join(root, "Telegram/Telegram-iOS/en.lproj/Localizable.strings")
+    lt = read(lcp)
+    out_lines = []
+    renamed = 0
+    for line in lt.split("\n"):
+        m = re.match(r'^(\s*"[^"]+"\s*=\s*")(.*)(";)\s*$', line)
+        if m:
+            value = m.group(2)
+            if "ton.org" not in value and "tones" not in value.lower():
+                new_value = value.replace("TON", "Gram (TON)").replace("Ton ", "Gram (TON) ")
+                if new_value == "Ton":
+                    new_value = "Gram (TON)"
+                if new_value != value:
+                    renamed += 1
+                    line = m.group(1) + new_value + m.group(3)
+        out_lines.append(line)
+    write(lcp, "\n".join(out_lines))
+    print("  renamed TON -> Gram (TON) in %d localized strings" % renamed)
+
+    # 21. RecodeGram: copy phone number on tap in profile (Android parity).
+    opfp = os.path.join(root, "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenOpenPhone.swift")
+    op = read(opfp)
+    op = must_replace(op,
+        '        let formattedPhoneNumber = formatPhoneNumber(context: self.context, number: value)\n        if gesture == nil, formattedPhoneNumber.hasPrefix("+888") {\n',
+        '        let formattedPhoneNumber = formatPhoneNumber(context: self.context, number: value)\n'
+        '        if gesture == nil && !formattedPhoneNumber.hasPrefix("+888") {\n'
+        '            UIPasteboard.general.string = formattedPhoneNumber\n'
+        '            let presentationData = self.presentationData\n'
+        '            self.controller?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_PhoneCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)\n'
+        '            return\n'
+        '        }\n'
+        '        if gesture == nil, formattedPhoneNumber.hasPrefix("+888") {\n',
+        "copy phone on tap")
+    write(opfp, op)
+
+    # 22. RecodeGram: custom role/badge labels from the user's bot_active_users
+    #     mask (low nibble = role, bits 4..13 = badge flags). Shown in chat list
+    #     as a text credibility badge and appended to the profile status line.
+    badge_helper = (
+        '\nprivate func recodeGramBadgeText(mask: Int32) -> String {\n'
+        '    let roles = ["", "\\u041c\\u043e\\u0434\\u0435\\u0440\\u0430\\u0442\\u043e\\u0440", "\\u0410\\u0434\\u043c\\u0438\\u043d", "\\u041f\\u043e\\u0434\\u0434\\u0435\\u0440\\u0436\\u043a\\u0430", "\\u0422\\u0438\\u043a\\u0422\\u043e\\u043a\\u0435\\u0440"]\n'
+        '    let roleId = Int(mask & 0xF)\n'
+        '    var parts: [String] = []\n'
+        '    if roleId > 0 && roleId < roles.count {\n'
+        '        parts.append(roles[roleId])\n'
+        '    }\n'
+        '    let flags = Int((mask >> 4) & 0x3FF)\n'
+        '    let names = ["Fake", "Scam", "+Rep", "Crypto", "Black", "Major", "Hold", "Recode", "Gram", "Company"]\n'
+        '    for i in 0..<names.count where (flags & (1 << i)) != 0 {\n'
+        '        parts.append(names[i])\n'
+        '    }\n'
+        '    return parts.joined(separator: "  ")\n'
+        '}\n'
+    )
+    cilp = os.path.join(root, "submodules/ChatListUI/Sources/Node/ChatListItem.swift")
+    ci = read(cilp)
+    ci = must_replace(ci, "import Foundation\n", "import Foundation\n" + badge_helper, "chat list badge helper", expected=1)
+    ci = must_replace(ci,
+        "                            if let verificationIconFileId = peer.verificationIconFileId {\n                                currentVerifiedIconContent = .animation(content: .customEmoji(fileId: verificationIconFileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(0))\n                            }\n",
+        "                            if let verificationIconFileId = peer.verificationIconFileId {\n                                currentVerifiedIconContent = .animation(content: .customEmoji(fileId: verificationIconFileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(0))\n                            }\n"
+        "                            if case let .user(user) = peer, let mask = user.subscriberCount, mask > 0 {\n"
+        "                                let badge = recodeGramBadgeText(mask: mask)\n"
+        "                                if !badge.isEmpty {\n"
+        "                                    currentCredibilityIconContent = .text(color: item.presentationData.theme.list.itemAccentColor, string: badge)\n"
+        "                                }\n"
+        "                            }\n",
+        "chat list role badge")
+    write(cilp, ci)
+
+    ianp = os.path.join(root, "submodules/ItemListAvatarAndNameInfoItem/Sources/ItemListAvatarAndNameItem.swift")
+    ian = read(ianp)
+    ian = must_replace(ian, "import Foundation\n", "import Foundation\n" + badge_helper, "profile badge helper", expected=1)
+    ian = must_replace(ian,
+        "                }\n            } else if case let .channel(channel) = item.peer {\n",
+        "                }\n"
+        "                if case let .user(peer) = item.peer, peer.botInfo == nil, let mask = peer.subscriberCount, mask > 0 {\n"
+        "                    let badge = recodeGramBadgeText(mask: mask)\n"
+        "                    if !badge.isEmpty {\n"
+        "                        if !statusText.isEmpty {\n"
+        "                            statusText += \"  \"\n"
+        "                        }\n"
+        "                        statusText += badge\n"
+        "                    }\n"
+        "                }\n"
+        "            } else if case let .channel(channel) = item.peer {\n",
+        "profile role badge in status")
+    write(ianp, ian)
+    print("  added custom role/badge labels")
+
     print("Patch complete.")
 
 
