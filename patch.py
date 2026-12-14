@@ -671,10 +671,11 @@ def main():
     svl = read(svlp)
     svl = must_replace(svl,
         "                let text: String\n                let fullWidth: Bool\n                if component.hasPremium {\n                    text = component.strings.Story_ViewList_NotFullyRecorded\n                    fullWidth = true\n                } else {\n                    text = component.strings.Story_ViewList_PremiumUpgradeInlineText\n                    fullWidth = false\n                }\n",
-        "                let text: String = component.strings.Story_ViewList_NotFullyRecorded\n                var fullWidth: Bool = true\n",
+        "                let text: String = component.strings.Story_ViewList_NotFullyRecorded\n",
         "story view list for all")
     svl = must_replace(svl, "highlightAction: component.hasPremium ? nil : { attributes in", "highlightAction: { attributes in", "story view list highlight")
     svl = must_replace(svl, "tapAction: component.hasPremium ? nil : { [weak self] _, _ in", "tapAction: { [weak self] _, _ in", "story view list tap")
+    svl = must_replace(svl, "containerSize: CGSize(width: min(fullWidth ? 500.0 : 320.0, availableSize.width - 16.0 * 2.0), height: 1000.0)", "containerSize: CGSize(width: min(500.0, availableSize.width - 16.0 * 2.0), height: 1000.0)", "story view list inline fullWidth")
     write(svlp, svl)
 
     scp = os.path.join(root, "submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift")
