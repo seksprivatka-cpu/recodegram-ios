@@ -2709,7 +2709,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                         if let custom = parsedRank.0 {
                             rankBadgeColor = UIColor(rgb: custom)
                         }
-                        string = parsedRank.1 ?? string
+                        string = parsedRank.1
                         if !string.isEmpty {
                             rankBadgeString = NSAttributedString(string: "\(string)", font: inlineBotPrefixFont, textColor: rankBadgeColor ?? defaultRankColor)
                         }
