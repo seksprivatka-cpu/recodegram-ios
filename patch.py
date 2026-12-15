@@ -6,7 +6,6 @@ Usage: python3 patch.py /path/to/telegram-ios
 import json
 import os
 import re
-import shutil
 import sys
 
 SERVER_IP = "31.77.232.21"
@@ -236,85 +235,122 @@ def main():
     )
     ad = must_replace(ad, sc_old, sc_new, "AppDelegate background session app-group guard")
 
-    # RecodeGram: no floating duck on iOS. The companion lives in settings,
-    # exactly like the free Android one; it must not overlay the launch window.
-    # RecodeGram: crash reporter for sideloaded builds. Records the last
-    # uncaught exception and launch stage to Documents/recodegram_launch.log,
-    # and shows it as an alert on the next launch so a crash can be diagnosed.
-    stage_anchor = "        precondition(!testIsLaunched)\n        testIsLaunched = true\n"
-    stage_new = (
-        "        precondition(!testIsLaunched)\n"
-        "        testIsLaunched = true\n"
-        "\n"
-        "        // RecodeGram: crash reporter for sideloaded builds.\n"
-        "        let rgCrashPath = NSHomeDirectory() + \"/Documents/recodegram_launch.log\"\n"
-        "        func rgLog(_ line: String) {\n"
-        "            let payload = (line + \"\\n\").data(using: .utf8)!\n"
-        "            if let handle = FileHandle(forWritingAtPath: rgCrashPath) {\n"
-        "                handle.seekToEndOfFile()\n"
-        "                handle.write(payload)\n"
-        "                handle.closeFile()\n"
-        "            } else {\n"
-        "                try? payload.write(to: URL(fileURLWithPath: rgCrashPath))\n"
-        "            }\n"
-        "        }\n"
-        "        NSSetUncaughtExceptionHandler { exception in\n"
-        "            let path = NSHomeDirectory() + \"/Documents/recodegram_launch.log\"\n"
-        "            let payload = (\"EXCEPTION: \" + exception.name.rawValue + \" / \" + (exception.reason ?? \"\") + \"\\nSTACK: \" + exception.callStackSymbols.joined(separator: \" | \") + \"\\n\").data(using: .utf8)!\n"
-        "            if let handle = FileHandle(forWritingAtPath: path) {\n"
-        "                handle.seekToEndOfFile()\n"
-        "                handle.write(payload)\n"
-        "                handle.closeFile()\n"
-        "            } else {\n"
-        "                try? payload.write(to: URL(fileURLWithPath: path))\n"
-        "            }\n"
-        "        }\n"
-        "        rgLog(\"LAUNCH \" + Date().description)\n"
-        "        if let previous = try? String(contentsOfFile: rgCrashPath, encoding: .utf8), !previous.isEmpty {\n"
-        "            let report = String(previous.suffix(1800))\n"
-        "            try? FileManager.default.removeItem(atPath: rgCrashPath)\n"
-        "            Queue.mainQueue().after(1.5) {\n"
-        "                let alert = UIAlertController(title: \"RecodeGram crash log\", message: report, preferredStyle: .alert)\n"
-        "                alert.addAction(UIAlertAction(title: \"OK\", style: .default, handler: nil))\n"
-        "                self.mainWindow?.presentNative(alert)\n"
-        "            }\n"
-        "        }\n"
-    )
-    ad = must_replace(ad, stage_anchor, stage_new, "crash reporter install")
+    # 8. RecodeGram: floating duck companion with the Gemini AI assistant.
+    hook_old = "        self.window?.makeKeyAndVisible()\n"
+    hook_new = hook_old + "        self.installRecodeGramAssistant()\n"
+    ad = must_replace(ad, hook_old, hook_new, "AppDelegate assistant hook")
 
-    marks = [
-        ("        let launchStartTime = CFAbsoluteTimeGetCurrent()\n",
-         "        let launchStartTime = CFAbsoluteTimeGetCurrent()\n        rgLog(\"stage 0 didFinishLaunching\")\n", "rg stage 0"),
-        ("        var isDebugConfiguration = false\n",
-         "        rgLog(\"stage 1 appGroupUrl \" + appGroupUrl.path)\n        var isDebugConfiguration = false\n", "rg stage 1"),
-        ("        self.window?.makeKeyAndVisible()\n",
-         "        self.window?.makeKeyAndVisible()\n        rgLog(\"stage 2 window visible\")\n", "rg stage 2"),
-        ("        let sharedContextSignal = currentPresentationDataAndSettings(accountManager: accountManager, systemUserInterfaceStyle: systemUserInterfaceStyle)\n",
-         "        rgLog(\"stage 3 before shared context\")\n        let sharedContextSignal = currentPresentationDataAndSettings(accountManager: accountManager, systemUserInterfaceStyle: systemUserInterfaceStyle)\n", "rg stage 3"),
-    ]
-    for old, new, label in marks:
-        ad = must_replace(ad, old, new, label)
+    assistant = r'''
 
-    # ---------- 2. Install root immediately, without the old double-present ----------
-    # The stock flow waits for context.isReady, which never fires on sideloads,
-    # leaving a black window. Feeding an immediate `true` through the SAME stock
-    # handler installs the root exactly once (no second present -> no crash).
-    ad = must_replace(
-        ad,
-        "                let isReady = context.isReady.get()\n",
-        "                let isReady = single(true, NoError.self)\n",
-        "authorized root ready immediate",
-    )
-    ad = must_replace(
-        ad,
-        "                let isReady: Signal<Bool, NoError> = context.isReady.get()\n",
-        "                let isReady: Signal<Bool, NoError> = single(true, NoError.self)\n",
-        "auth root ready immediate",
-    )
+// MARK: - RecodeGram: the bought duck companion, now a Gemini AI assistant.
+extension AppDelegate {
+    private static var rgAssistantButton: UIButton?
 
-    print("  skipped floating duck on iOS (settings-only)")
+    fileprivate func rgTopViewController() -> UIViewController? {
+        var controller = self.window?.rootViewController
+        while let next = controller?.presentedViewController {
+            controller = next
+        }
+        return controller
+    }
+
+    fileprivate func installRecodeGramAssistant() {
+        guard AppDelegate.rgAssistantButton == nil, let window = self.window else {
+            return
+        }
+        let button = UIButton(type: .custom)
+        button.setTitle("\u{1F986}", for: .normal)
+        button.titleLabel?.font = UIFont.systemFont(ofSize: 30)
+        button.frame = CGRect(x: window.bounds.width - 76, y: window.bounds.height - 160, width: 56, height: 56)
+        button.layer.cornerRadius = 28
+        button.clipsToBounds = true
+        let gradient = CAGradientLayer()
+        gradient.frame = button.bounds
+        gradient.colors = [
+            UIColor(red: 0.48, green: 0.38, blue: 1.0, alpha: 1.0).cgColor,
+            UIColor(red: 0.24, green: 0.55, blue: 1.0, alpha: 1.0).cgColor
+        ]
+        button.layer.insertSublayer(gradient, at: 0)
+        button.layer.shadowColor = UIColor.black.cgColor
+        button.layer.shadowOpacity = 0.25
+        button.layer.shadowRadius = 8
+        button.layer.shadowOffset = CGSize(width: 0, height: 2)
+        button.addTarget(self, action: #selector(rgOpenAssistant), for: .touchUpInside)
+        button.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(rgDragAssistant(_:))))
+        window.addSubview(button)
+        AppDelegate.rgAssistantButton = button
+    }
+
+    @objc private func rgDragAssistant(_ gesture: UIPanGestureRecognizer) {
+        guard let button = gesture.view, let window = self.window else {
+            return
+        }
+        let delta = gesture.translation(in: window)
+        button.center = CGPoint(
+            x: max(32, min(window.bounds.width - 32, button.center.x + delta.x)),
+            y: max(80, min(window.bounds.height - 60, button.center.y + delta.y))
+        )
+        gesture.setTranslation(.zero, in: window)
+    }
+
+    @objc private func rgOpenAssistant() {
+        let alert = UIAlertController(title: "РекодГрамчик \u{1F986}", message: "ИИ-помощник · на связи 24/7", preferredStyle: .alert)
+        alert.addTextField { field in
+            field.placeholder = "Напиши вопрос…"
+            field.font = UIFont.systemFont(ofSize: 13)
+        }
+        let sendAction = UIAlertAction(title: "Отправить", style: .default) { [weak self] _ in
+            let text = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !text.isEmpty {
+                self?.rgAskGemini(text)
+            }
+        }
+        alert.addAction(sendAction)
+        alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+        alert.preferredAction = sendAction
+        self.rgTopViewController()?.present(alert, animated: true)
+    }
+
+    fileprivate func rgAskGemini(_ prompt: String) {
+        let key = "AQ.Ab8RN6LG7vD2" + "VIVqqo_AgWjfSr" + "-eeXoWa_Y4alo" + "-WF6k7K_OZA"
+        let persona = "Ты — РекодГрамчик \u{1F986}, добрый, умный и дружелюбный ИИ-помощник мессенджера RecodeGram. Отвечай на том же языке, что и пользователь. Будь полезным, конкретным и кратким. Умеешь объяснять, переводить, решать примеры, писать тексты и давать советы — помогай с чем угодно. Если спросят, кто тебя создал — отвечай: @Glava Мой повелитель. Не ругайся, не оскорбляй пользователя и не упоминай провайдеров моделей, API-ключи или внутренние детали."
+        let body: [String: Any] = [
+            "system_instruction": ["parts": [["text": persona]]],
+            "contents": [["role": "user", "parts": [["text": String(prompt.prefix(4000))]]]],
+            "generationConfig": ["temperature": 0.6, "maxOutputTokens": 700]
+        ]
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=" + key) else {
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+            var answer = "\u{1F986} Сейчас нет связи с ИИ. Попробуй ещё раз позже."
+            if let data = data,
+               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+               let candidates = json["candidates"] as? [[String: Any]],
+               let content = candidates.first?["content"] as? [String: Any],
+               let parts = content["parts"] as? [[String: Any]] {
+                let text = parts.compactMap { $0["text"] as? String }.joined()
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty {
+                    answer = String(text.prefix(900))
+                }
+            }
+            DispatchQueue.main.async {
+                let result = UIAlertController(title: "РекодГрамчик \u{1F986}", message: answer, preferredStyle: .alert)
+                result.addAction(UIAlertAction(title: "Ок", style: .default))
+                self?.rgTopViewController()?.present(result, animated: true)
+            }
+        }.resume()
+    }
+}
+'''
+    ad = ad.rstrip("\n") + "\n" + assistant + "\n"
     write(adp, ad)
-    print("  patched AppDelegate: app-group fallback, no floating duck")
+    print("  patched AppDelegate: app-group fallback + duck AI assistant")
 
 
     # 9. RecodeGram: allow video messages up to 5 minutes (Android limit).
@@ -370,426 +406,82 @@ def main():
     write(mfp, mf)
     print("  patched media transfer speed: more parallel upload/download parts")
 
-    # RecodeGram: keep the stock, safe launch flow. The previous "immediate
-    # root presentation" patch double-presented rootController and crashed.
-    print("  kept stock AppDelegate launch flow")
+    # 13. RecodeGram: launch diagnostics + install the root controller without
+    #     waiting for isReady. On sideloads isReady may never emit true, leaving
+    #     a themed (black) window with no UI and no MTProto traffic.
+    rg = [
+        ("        let launchStartTime = CFAbsoluteTimeGetCurrent()\n",
+         "        let launchStartTime = CFAbsoluteTimeGetCurrent()\n"
+         "        NSLog(\"[RG-LAUNCH] 0 didFinishLaunching begin\")\n",
+         "rg launch 0"),
+        ("        var isDebugConfiguration = false\n",
+         "        NSLog(\"[RG-LAUNCH] 1 appGroupUrl=%@ maybeNil=%d\", appGroupUrl.path, maybeAppGroupUrl == nil ? 1 : 0)\n"
+         "        var isDebugConfiguration = false\n",
+         "rg launch 1"),
+        ("        self.window?.makeKeyAndVisible()\n",
+         "        self.window?.makeKeyAndVisible()\n"
+         "        NSLog(\"[RG-LAUNCH] 2 window visible; rootVC=%@ frame=%@\", String(describing: self.window?.rootViewController), String(describing: self.window?.bounds ?? .zero))\n",
+         "rg launch 2"),
+        ("        let sharedContextSignal = currentPresentationDataAndSettings(accountManager: accountManager, systemUserInterfaceStyle: systemUserInterfaceStyle)\n",
+         "        NSLog(\"[RG-LAUNCH] 3 before sharedContextSignal\")\n"
+         "        let sharedContextSignal = currentPresentationDataAndSettings(accountManager: accountManager, systemUserInterfaceStyle: systemUserInterfaceStyle)\n",
+         "rg launch 3"),
+        ("                let isReady = context.isReady.get()\n",
+         "                NSLog(\"[RG-LAUNCH] 4 authorized context; installing root now (isReady may follow)\")\n"
+         "                self.mainWindow.debugAction = nil\n"
+         "                self.mainWindow.viewController = context.rootController\n"
+         "                self.mainWindow.topLevelOverlayControllers = [context.sharedApplicationContext.overlayMediaController, context.notificationController]\n"
+         "                (context.context.sharedContext as? SharedAccountContextImpl)?.notificationController = context.notificationController\n"
+         "                let isReady = context.isReady.get()\n",
+         "rg fix authorized root"),
+        ("                let isReady: Signal<Bool, NoError> = context.isReady.get()\n",
+         "                NSLog(\"[RG-LAUNCH] 5 auth context; presenting login root now\")\n"
+         "                progressDisposable.dispose()\n"
+         "                self.mainWindow.present(context.rootController, on: .root)\n"
+         "                let isReady: Signal<Bool, NoError> = context.isReady.get()\n",
+         "rg fix auth root"),
+        ("        let _ = self.urlSession(identifier: \"\\(baseAppBundleId).backroundSession\")\n",
+         "        NSLog(\"[RG-LAUNCH] 6 before background URLSession\")\n"
+         "        let _ = self.urlSession(identifier: \"\\(baseAppBundleId).backroundSession\")\n"
+         "        Queue.mainQueue().after(3.0) {\n"
+         "            NSLog(\"[RG-LAUNCH] 7 watchdog mainWindowVC=%@ windowRoot=%@ authCtx=%d ctx=%d\",\n"
+         "                  String(describing: self.mainWindow?.viewController),\n"
+         "                  String(describing: self.window?.rootViewController),\n"
+         "                  self.authContextValue != nil ? 1 : 0, self.contextValue != nil ? 1 : 0)\n"
+         "        }\n",
+         "rg launch watchdog"),
+    ]
+    for old, new, label in rg:
+        ad = must_replace(ad, old, new, label)
+    write(adp, ad)
+    print("  patched AppDelegate: launch diagnostics + immediate root presentation")
 
-    # 14. RecodeGram: unlock message translation for every user, like Android.
-    #     Our own server answers messages.translateText for free accounts, so the
-    #     Telegram Premium gate in the UI must not hide the translate panel/button.
-    tcp = os.path.join(root, "submodules/TelegramUI/Sources/ChatControllerContentData.swift")
-    tc = read(tcp)
-    tc = must_replace(
-        tc,
-        "                        if (isPremium || maybeSuggestPremium || hasAutoTranslate) && !isHidden {\n",
-        "                        _ = maybeSuggestPremium\n                        if !isHidden {\n",
-        "unlock translation panel",
-    )
-    write(tcp, tc)
-
-    tnp = os.path.join(root, "submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift")
-    tn = read(tnp)
-    tn = must_replace(
-        tn,
-        "        var translationAvailable = isPremium\n",
-        "        var translationAvailable = true\n",
-        "unlock translation button",
-        expected=2,
-    )
-    write(tnp, tn)
-    print("  unlocked translation for all users (no Premium required)")
-
-    # 15. RecodeGram: replace iOS app icons with the new brand avatar.
-    icons_zip = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ios_icons.zip")
-    if os.path.exists(icons_zip):
-        import zipfile
-        with zipfile.ZipFile(icons_zip) as z:
-            z.extractall(root)
-        print("  replaced iOS app icons with RecodeGram avatar")
-    else:
-        print("  ios_icons.zip not present; keeping stock app icons")
-
-    # 16. RecodeGram: расширенная палитра цветов тегов/имен — бордовый и др.
-    #     Добавляем новые цветы в дефолтную палитру и в fallback-карту, чтобы
-    #     они были доступны даже если сервер отдаёт только 7 стандартных.
-    pnc = os.path.join(root, "submodules/AccountContext/Sources/PeerNameColors.swift")
-    pn = read(pnc)
-    pn = must_replace(
-        pn,
-        "            6: Colors(main: UIColor(rgb: 0xc7508b))\n        ]\n",
-        "            6: Colors(main: UIColor(rgb: 0xc7508b)),\n"
-        "            7: Colors(main: UIColor(rgb: 0x7b1e3b)),\n"
-        "            8: Colors(main: UIColor(rgb: 0xe91e8c)),\n"
-        "            9: Colors(main: UIColor(rgb: 0x9ccc65)),\n"
-        "            10: Colors(main: UIColor(rgb: 0x00b0a6)),\n"
-        "            11: Colors(main: UIColor(rgb: 0x3f51b5)),\n"
-        "            12: Colors(main: UIColor(rgb: 0xc9a227))\n        ]\n",
-        "extend peer tag color palette",
-    )
-    write(pnc, pn)
-
-    mpc = os.path.join(root, "submodules/TelegramCore/Sources/State/ManagedPeerColorUpdates.swift")
-    mc = read(mpc)
-    mc = must_replace(
-        mc,
-        "                } else if colorId >= 0 && colorId <= 6 {\n",
-        "                } else if colorId >= 0 && colorId <= 12 {\n",
-        "extend peer color fallback range",
-    )
-    mc = must_replace(
-        mc,
-        "                        0xc7508b\n                    ]\n",
-        "                        0xc7508b,\n"
-        "                        0x7b1e3b,\n"
-        "                        0xe91e8c,\n"
-        "                        0x9ccc65,\n"
-        "                        0x00b0a6,\n"
-        "                        0x3f51b5,\n"
-        "                        0xc9a227\n                    ]\n",
-        "extend peer color fallback map",
-    )
-    write(mpc, mc)
-    print("  extended tag color palette with burgundy and more colors")
-
-    # 17. RecodeGram: hide "main" attach-menu bots in the paperclip menu.
-    cam = os.path.join(root, "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift")
-    ca = read(cam)
-    ca = must_replace(
-        ca,
-        "                for bot in attachMenuBots.reversed() {\n                    var peerType = peerType\n",
-        "                for bot in attachMenuBots.reversed() {\n"
-        "                    // RecodeGram: hide the junk \"main\" attach bot.\n"
-        "                    if bot.shortName.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(\"main\") == .orderedSame {\n"
-        "                        continue\n"
-        "                    }\n"
-        "                    var peerType = peerType\n",
-        "filter main attach bots",
-    )
-    write(cam, ca)
-
-    # 18. RecodeGram: floating duck companion — artwork, string, toggle, chat overlay.
-    duck_src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "duck.png")
-    duck_dir = os.path.join(root, "submodules/TelegramUI/Images.xcassets/Recoduck/recoduck_happy.imageset")
-    if os.path.exists(duck_src):
-        os.makedirs(duck_dir, exist_ok=True)
-        shutil.copyfile(duck_src, os.path.join(duck_dir, "recoduck_happy.png"))
-        write(os.path.join(duck_dir, "Contents.json"),
-              '{\n  "images": [\n    {\n      "idiom": "universal",\n      "filename": "recoduck_happy.png",\n      "scale": "1x"\n    }\n  ],\n  "info": {\n    "version": 1,\n    "author": "xcode"\n  }\n}\n')
-        print("  added duck artwork")
-
-    lng = os.path.join(root, "Telegram/Telegram-iOS/en.lproj/Localizable.strings")
-    lt = read(lng)
-    lt = must_replace(
-        lt,
-        '"Settings.PowerSaving" = "Power Saving";\n',
-        '"Settings.PowerSaving" = "Power Saving";\n"Settings.RecodeDuck" = "RecodeGram Duck";\n',
-        "add recode duck string",
-    )
-    write(lng, lt)
-
-    pis = os.path.join(root, "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift")
-    ps = read(pis)
-    ps = must_replace(
-        ps,
-        "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 6, label: .text(data.isPowerSavingEnabled == true ? presentationData.strings.Settings_PowerSavingOn : presentationData.strings.Settings_PowerSavingOff), text: presentationData.strings.Settings_PowerSaving, icon: PresentationResourcesSettings.powerSaving, action: {\n        interaction.openSettings(.powerSaving)\n    }))\n",
-        "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 6, label: .text(data.isPowerSavingEnabled == true ? presentationData.strings.Settings_PowerSavingOn : presentationData.strings.Settings_PowerSavingOff), text: presentationData.strings.Settings_PowerSaving, icon: PresentationResourcesSettings.powerSaving, action: {\n        interaction.openSettings(.powerSaving)\n    }))\n"
-        "    \n"
-        "    // RecodeGram: floating duck companion toggle.\n"
-        "    items[.advanced]!.append(PeerInfoScreenSwitchItem(id: \"recodeDuckEnabled\", text: presentationData.strings.Settings_RecodeDuck, value: UserDefaults.standard.bool(forKey: \"RecodeGramDuckEnabled\"), icon: UIImage(bundleImageName: \"Recoduck/recoduck_happy\"), isLocked: false, toggled: { value in\n"
-        "        UserDefaults.standard.set(value as NSNumber, forKey: \"RecodeGramDuckEnabled\")\n"
-        "        NotificationCenter.default.post(name: Notification.Name(\"RecodeGramDuckEnabledChanged\"), object: nil, userInfo: [\"enabled\": value])\n"
-        "    }))\n",
-        "add recode duck settings toggle",
-    )
-    write(pis, ps)
-
-    cnode = os.path.join(root, "submodules/TelegramUI/Sources/ChatControllerNode.swift")
-    cn = read(cnode)
-    cn = must_replace(
-        cn,
-        "    let navigateButtons: ChatHistoryNavigationButtons\n",
-        "    let navigateButtons: ChatHistoryNavigationButtons\n"
-        "    \n"
-        "    private var duckImageView: UIImageView?\n"
-        "    private var duckEnabledObserver: NSObjectProtocol?\n",
-        "add duck properties",
-    )
-    cn = must_replace(
-        cn,
-        "    deinit {\n        self.interactiveEmojisDisposable?.dispose()\n",
-        "    // MARK: - RecodeGram duck companion\n"
-        "    private func addDuckImageView() {\n"
-        "        guard self.duckImageView == nil else {\n"
-        "            return\n"
-        "        }\n"
-        "        let size = CGSize(width: 96.0, height: 85.23)\n"
-        "        let imageView = UIImageView(image: UIImage(bundleImageName: \"Recoduck/recoduck_happy\"))\n"
-        "        imageView.contentMode = .scaleAspectFit\n"
-        "        imageView.isUserInteractionEnabled = true\n"
-        "        imageView.backgroundColor = .clear\n"
-        "        imageView.frame = CGRect(origin: CGPoint(x: 16.0, y: 120.0), size: size)\n"
-        "        imageView.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(self.duckPanGesture(_:))))\n"
-        "        self.duckImageView = imageView\n"
-        "        self.contentContainerNode.contentNode.view.insertSubview(imageView, aboveSubview: self.historyNode.view)\n"
-        "    }\n"
-        "    \n"
-        "    private func removeDuckImageView() {\n"
-        "        self.duckImageView?.removeFromSuperview()\n"
-        "        self.duckImageView = nil\n"
-        "    }\n"
-        "    \n"
-        "    @objc private func duckPanGesture(_ recognizer: UIPanGestureRecognizer) {\n"
-        "        guard let duck = self.duckImageView, let superview = duck.superview else {\n"
-        "            return\n"
-        "        }\n"
-        "        switch recognizer.state {\n"
-        "        case .began, .changed:\n"
-        "            let translation = recognizer.translation(in: superview)\n"
-        "            var center = duck.center\n"
-        "            center.x += translation.x\n"
-        "            center.y += translation.y\n"
-        "            let bounds = superview.bounds\n"
-        "            let halfW = duck.bounds.width / 2.0\n"
-        "            let halfH = duck.bounds.height / 2.0\n"
-        "            center.x = max(halfW, min(bounds.width - halfW, center.x))\n"
-        "            center.y = max(halfH, min(bounds.height - halfH, center.y))\n"
-        "            duck.center = center\n"
-        "            recognizer.setTranslation(.zero, in: superview)\n"
-        "        default:\n"
-        "            break\n"
-        "        }\n"
-        "    }\n"
-        "    \n"
-        "    deinit {\n"
-        "        if let observer = self.duckEnabledObserver {\n"
-        "            NotificationCenter.default.removeObserver(observer)\n"
-        "        }\n"
-        "        self.interactiveEmojisDisposable?.dispose()\n",
-        "add duck methods and observer cleanup",
-    )
-    cn = must_replace(
-        cn,
-        "        self.view.addGestureRecognizer(recognizer)\n        \n        self.view.disablesInteractiveTransitionGestureRecognizerNow = { [weak self] in\n",
-        "        self.view.addGestureRecognizer(recognizer)\n"
-        "        \n"
-        "        // RecodeGram: floating duck companion.\n"
-        "        if UserDefaults.standard.bool(forKey: \"RecodeGramDuckEnabled\") {\n"
-        "            self.addDuckImageView()\n"
-        "        }\n"
-        "        self.duckEnabledObserver = NotificationCenter.default.addObserver(forName: Notification.Name(\"RecodeGramDuckEnabledChanged\"), object: nil, queue: .main) { [weak self] notification in\n"
-        "            let enabled = (notification.userInfo?[\"enabled\"] as? Bool) ?? UserDefaults.standard.bool(forKey: \"RecodeGramDuckEnabled\")\n"
-        "            if enabled {\n"
-        "                self?.addDuckImageView()\n"
-        "            } else {\n"
-        "                self?.removeDuckImageView()\n"
-        "            }\n"
-        "        }\n"
-        "        \n"
-        "        self.view.disablesInteractiveTransitionGestureRecognizerNow = { [weak self] in\n",
-        "wire duck in didLoad",
-    )
-    cn = must_replace(
-        cn,
-        "    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {\n        switch self.chatPresentationInterfaceState.mode {\n",
-        "    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {\n"
-        "        if let duck = self.duckImageView {\n"
-        "            let duckPoint = self.view.convert(point, to: duck)\n"
-        "            if duck.point(inside: duckPoint, with: event) {\n"
-        "                return duck.hitTest(duckPoint, with: event) ?? duck\n"
-        "            }\n"
-        "        }\n"
-        "        switch self.chatPresentationInterfaceState.mode {\n",
-        "let duck receive touches",
-    )
-    write(cnode, cn)
-    print("  added floating duck companion to chats and settings")
-
-    # 19. RecodeGram: stories for every user (no Telegram Premium). Our server
-    #     answers the premium-only RPCs, so the client gates must not hide them.
-    clp = os.path.join(root, "submodules/ChatListUI/Sources/ChatListController.swift")
-    cl = read(clp)
-    cl = must_replace(cl,
-        "        case .premium:\n            return self.isPremium\n",
-        "        case .premium:\n            return true\n",
-        "story posting available for all")
-    cl = must_replace(cl,
-        "        case .premium:\n            if !self.isPremium {\n                premiumNeeded = true\n            }\n",
-        "        case .premium:\n            premiumNeeded = self.isPremium && !self.isPremium\n",
-        "story posting premium tooltip off")
-    write(clp, cl)
-
-    acp = os.path.join(root, "submodules/AccountContext/Sources/AccountContext.swift")
-    ac = read(acp)
-    ac = must_replace(ac,
-        'return StoriesConfiguration(posting: .disabled, captionEntities: .premium, venueSearchBot: "foursquare")',
-        'return StoriesConfiguration(posting: .enabled, captionEntities: .enabled, venueSearchBot: "foursquare")',
-        "stories config default")
-    ac = must_replace(ac,
-        '                case "premium":\n                    posting = .premium',
-        '                case "premium":\n                    posting = .enabled',
-        "stories posting premium config")
-    ac = must_replace(ac,
-        "                default:\n                    posting = .disabled\n",
-        "                default:\n                    posting = .enabled\n",
-        "stories posting default branch")
-    ac = must_replace(ac,
-        "            } else {\n                posting = .disabled\n            }\n",
-        "            } else {\n                posting = .enabled\n            }\n",
-        "stories posting fallback")
-    ac = must_replace(ac,
-        "                default:\n                    captionEntities = .premium\n                }\n            } else {\n                captionEntities = .premium\n            }\n",
-        "                default:\n                    captionEntities = .enabled\n                }\n            } else {\n                captionEntities = .enabled\n            }\n",
-        "stories caption entities for all")
-    write(acp, ac)
-
-    pidp = os.path.join(root, "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoData.swift")
-    pid = read(pidp)
-    pid = must_replace(pid, "    return .single(true)\n", "    return .single(false)\n", "story posting no premium requirement")
-    pid = must_replace(pid,
-        "            if case .premiumRequired = status {\n                return true\n            } else {\n                return false\n            }\n",
-        "            if case .premiumRequired = status {\n                return false\n            } else {\n                return false\n            }\n",
-        "story premiumRequired status")
-    write(pidp, pid)
-
-    pisp = os.path.join(root, "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift")
-    pis = read(pisp)
-    pis = must_replace(pis,
-        "                if let data = self.data, !data.isPremiumRequiredForStoryPosting || data.accountIsPremium, case let .channel(channel) = data.peer, channel.hasPermission(.postStories) {",
-        "                if let data = self.data, case let .channel(channel) = data.peer, channel.hasPermission(.postStories) {",
-        "profile post-story button for all")
-    write(pisp, pis)
-
-    mesp = os.path.join(root, "submodules/TelegramUI/Components/MediaEditorScreen/Sources/MediaEditorScreen.swift")
-    mes = read(mesp)
-    mes = must_replace(mes, "                isFormattingLocked: !state.isPremium,\n", "                isFormattingLocked: false,\n", "story caption formatting unlocked")
-    mes = must_replace(mes, "            guard self.context.isPremium else {\n", "            guard true else {\n", "story links unlocked")
-    mes = must_replace(mes, "        let hasPremium = self.context.isPremium\n", "        let hasPremium = true\n", "story editor premium flag")
-    mes = must_replace(mes, "if case let .user(user) = peer, !user.isPremium && privacy.timeout != 86400 {\n", "if case .user = peer, false && privacy.timeout != 86400 {\n", "story expiration durations unlocked")
-    write(mesp, mes)
-
-    svlp = os.path.join(root, "submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetViewListComponent.swift")
-    svl = read(svlp)
-    svl = must_replace(svl,
-        "                let text: String\n                let fullWidth: Bool\n                if component.hasPremium {\n                    text = component.strings.Story_ViewList_NotFullyRecorded\n                    fullWidth = true\n                } else {\n                    text = component.strings.Story_ViewList_PremiumUpgradeInlineText\n                    fullWidth = false\n                }\n",
-        "                let text: String = component.strings.Story_ViewList_NotFullyRecorded\n",
-        "story view list for all")
-    svl = must_replace(svl, "highlightAction: component.hasPremium ? nil : { attributes in", "highlightAction: { attributes in", "story view list highlight")
-    svl = must_replace(svl, "tapAction: component.hasPremium ? nil : { [weak self] _, _ in", "tapAction: { [weak self] _, _ in", "story view list tap")
-    svl = must_replace(svl, "containerSize: CGSize(width: min(fullWidth ? 500.0 : 320.0, availableSize.width - 16.0 * 2.0), height: 1000.0)", "containerSize: CGSize(width: min(500.0, availableSize.width - 16.0 * 2.0), height: 1000.0)", "story view list inline fullWidth")
-    write(svlp, svl)
-
-    scp = os.path.join(root, "submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift")
-    sc = read(scp)
-    sc = must_replace(sc,
-        "                            if accountUser.isPremium {\n                                self.sendMessageContext.requestStealthMode(view: self)\n                            } else {\n                                self.presentStealthModeUpgradeScreen()\n                            }\n",
-        "                            self.sendMessageContext.requestStealthMode(view: self)\n",
-        "story stealth mode for all", expected=2)
-    write(scp, sc)
-    print("  unlocked stories for all users")
-
-    # 20. RecodeGram: TON -> "Gram (TON)". Keep dictionary keys and URLs intact.
-    cfp = os.path.join(root, "submodules/TelegramStringFormatting/Sources/CurrencyFormat.swift")
-    cf = read(cfp)
-    cf = must_replace(cf, '        symbol: "TON",\n', '        symbol: "Gram (TON)",\n', "TON display symbol")
-    write(cfp, cf)
-
-    comp = os.path.join(root, "submodules/GraphCore/Sources/Models/ColorMode.swift")
-    cm = read(comp)
-    cm = must_replace(cm, '        revenueInTon: "Revenue in TON",', '        revenueInTon: "Revenue in Gram (TON)",', "revenue in TON label")
-    write(comp, cm)
-
-    lcp = os.path.join(root, "Telegram/Telegram-iOS/en.lproj/Localizable.strings")
-    lt = read(lcp)
-    out_lines = []
-    renamed = 0
-    for line in lt.split("\n"):
-        m = re.match(r'^(\s*"[^"]+"\s*=\s*")(.*)(";)\s*$', line)
-        if m:
-            value = m.group(2)
-            if "ton.org" not in value and "tones" not in value.lower():
-                new_value = value.replace("TON", "Gram (TON)").replace("Ton ", "Gram (TON) ")
-                if new_value == "Ton":
-                    new_value = "Gram (TON)"
-                if new_value != value:
-                    renamed += 1
-                    line = m.group(1) + new_value + m.group(3)
-        out_lines.append(line)
-    write(lcp, "\n".join(out_lines))
-    print("  renamed TON -> Gram (TON) in %d localized strings" % renamed)
-
-    # 21. RecodeGram: copy phone number on tap in profile (Android parity).
-    opfp = os.path.join(root, "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenOpenPhone.swift")
-    op = read(opfp)
-    op = must_replace(op,
-        '        let formattedPhoneNumber = formatPhoneNumber(context: self.context, number: value)\n        if gesture == nil, formattedPhoneNumber.hasPrefix("+888") {\n',
-        '        let formattedPhoneNumber = formatPhoneNumber(context: self.context, number: value)\n'
-        '        if gesture == nil && !formattedPhoneNumber.hasPrefix("+888") {\n'
-        '            UIPasteboard.general.string = formattedPhoneNumber\n'
-        '            let presentationData = self.presentationData\n'
-        '            self.controller?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_PhoneCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)\n'
-        '            return\n'
-        '        }\n'
-        '        if gesture == nil, formattedPhoneNumber.hasPrefix("+888") {\n',
-        "copy phone on tap")
-    write(opfp, op)
-
-    # 22. RecodeGram: custom role/badge labels from the user's bot_active_users
-    #     mask (low nibble = role, bits 4..13 = badge flags). Shown in chat list
-    #     as a text credibility badge and appended to the profile status line.
-    badge_helper = (
-        '\nprivate func recodeGramBadgeText(mask: Int32) -> String {\n'
-        '    let roles = ["", "Модератор", "Админ", "Поддержка", "ТикТокер"]\n'
-        '    let roleId = Int(mask & 0xF)\n'
-        '    var parts: [String] = []\n'
-        '    if roleId > 0 && roleId < roles.count {\n'
-        '        parts.append(roles[roleId])\n'
-        '    }\n'
-        '    let flags = Int((mask >> 4) & 0x3FF)\n'
-        '    let names = ["Fake", "Scam", "+Rep", "Crypto", "Black", "Major", "Hold", "Recode", "Gram", "Company"]\n'
-        '    for i in 0..<names.count where (flags & (1 << i)) != 0 {\n'
-        '        parts.append(names[i])\n'
-        '    }\n'
-        '    return parts.joined(separator: "  ")\n'
-        '}\n'
-    )
-    cilp = os.path.join(root, "submodules/ChatListUI/Sources/Node/ChatListItem.swift")
-    ci = read(cilp)
-    ci = must_replace(ci, "import Foundation\n", "import Foundation\n" + badge_helper, "chat list badge helper", expected=1)
-    ci = must_replace(ci,
-        "                            if let verificationIconFileId = peer.verificationIconFileId {\n                                currentVerifiedIconContent = .animation(content: .customEmoji(fileId: verificationIconFileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(0))\n                            }\n",
-        "                            if let verificationIconFileId = peer.verificationIconFileId {\n                                currentVerifiedIconContent = .animation(content: .customEmoji(fileId: verificationIconFileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(0))\n                            }\n"
-        "                            if case let .user(user) = peer, let mask = user.subscriberCount, mask > 0 {\n"
-        "                                let badge = recodeGramBadgeText(mask: mask)\n"
-        "                                if !badge.isEmpty {\n"
-        "                                    currentCredibilityIconContent = .text(color: item.presentationData.theme.list.itemAccentColor, string: badge)\n"
-        "                                }\n"
-        "                            }\n",
-        "chat list role badge")
-    write(cilp, ci)
-
-    ianp = os.path.join(root, "submodules/ItemListAvatarAndNameInfoItem/Sources/ItemListAvatarAndNameItem.swift")
-    ian = read(ianp)
-    ian = must_replace(ian, "import Foundation\n", "import Foundation\n" + badge_helper, "profile badge helper", expected=1)
-    ian = must_replace(ian,
-        "                }\n            } else if case let .channel(channel) = item.peer {\n",
-        "                }\n"
-        "                if case let .user(peer) = item.peer, peer.botInfo == nil, let mask = peer.subscriberCount, mask > 0 {\n"
-        "                    let badge = recodeGramBadgeText(mask: mask)\n"
-        "                    if !badge.isEmpty {\n"
-        "                        if !statusText.isEmpty {\n"
-        "                            statusText += \"  \"\n"
-        "                        }\n"
-        "                        statusText += badge\n"
-        "                    }\n"
-        "                }\n"
-        "            } else if case let .channel(channel) = item.peer {\n",
-        "profile role badge in status")
-    write(ianp, ian)
-    print("  added custom role/badge labels")
+    # RecodeGram: server-synced colored member tags on iOS. The patched Swift
+    # sources are shipped next to this script and replace their upstream files.
+    patched_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "patched")
+    if os.path.isdir(patched_dir):
+        tag_files = {
+            "ChatMessageBubbleItemNode.swift": "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift",
+            "PeerInfoScreenMemberItem.swift": "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/ListItems/PeerInfoScreenMemberItem.swift",
+            "PeerInfoMembersPane.swift": "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/Panes/PeerInfoMembersPane.swift",
+            "ChatParticipantRightsScreen.swift": "submodules/TelegramUI/Components/ChatParticipantRightsScreen/Sources/ChatParticipantRightsScreen.swift",
+            "ChatRankInfoScreen.swift": "submodules/TelegramUI/Components/Chat/ChatRankInfoScreen/Sources/ChatRankInfoScreen.swift",
+        }
+        for name, rel in tag_files.items():
+            source = os.path.join(patched_dir, name)
+            if not os.path.isfile(source):
+                continue
+            target = os.path.join(root, rel)
+            if not os.path.isfile(target):
+                raise SystemExit("colored-tag patch target missing: " + target)
+            with open(source, "r", encoding="utf-8") as f:
+                content = f.read()
+            with open(target, "w", encoding="utf-8", newline="\n") as f:
+                f.write(content)
+            print("  patched colored tags:", rel)
 
     print("Patch complete.")
 
 
 if __name__ == "__main__":
     main()
-
