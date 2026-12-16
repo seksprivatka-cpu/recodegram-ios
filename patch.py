@@ -236,9 +236,12 @@ def main():
     ad = must_replace(ad, sc_old, sc_new, "AppDelegate background session app-group guard")
 
     # 8. RecodeGram: floating duck companion with the Gemini AI assistant.
+    #    The duck is NOT installed at launch anymore: it appeared immediately
+    #    after installing the app and users complained. It is now opened only
+    #    from Settings -> "РекодГрамчик 🦆" via an NSNotification.
     hook_old = "        self.window?.makeKeyAndVisible()\n"
-    hook_new = hook_old + "        self.installRecodeGramAssistant()\n"
-    ad = must_replace(ad, hook_old, hook_new, "AppDelegate assistant hook")
+    hook_new = hook_old + "        NotificationCenter.default.addObserver(self, selector: #selector(rgAssistantOpenFromSettings), name: NSNotification.Name(\"RGAssistantOpen\"), object: nil)\n"
+    ad = must_replace(ad, hook_old, hook_new, "AppDelegate assistant observer hook")
 
     assistant = r'''
 
@@ -279,6 +282,11 @@ extension AppDelegate {
         button.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(rgDragAssistant(_:))))
         window.addSubview(button)
         AppDelegate.rgAssistantButton = button
+    }
+
+    @objc private func rgAssistantOpenFromSettings() {
+        self.installRecodeGramAssistant()
+        self.rgOpenAssistant()
     }
 
     @objc private func rgDragAssistant(_ gesture: UIPanGestureRecognizer) {
@@ -479,6 +487,25 @@ extension AppDelegate {
             with open(target, "w", encoding="utf-8", newline="\n") as f:
                 f.write(content)
             print("  patched colored tags:", rel)
+
+    # 14. RecodeGram: put the duck AI assistant entry in Settings -> Support.
+    #     It posts RGAssistantOpen; AppDelegate observes it and opens the
+    #     assistant. No duck is installed at app launch anymore.
+    ps = os.path.join(root, "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift")
+    pd = read(ps)
+    tips_old = (
+        "    items[.support]!.append(PeerInfoScreenDisclosureItem(id: 2, text: presentationData.strings.Settings_Tips, icon: PresentationResourcesSettings.tips, action: {\n"
+        "        interaction.openSettings(.tips)\n"
+        "    }))\n"
+    )
+    tips_new = tips_old + (
+        "    items[.support]!.append(PeerInfoScreenDisclosureItem(id: 3, text: \"РекодГрамчик \\u{1F986}\", icon: UIImage(bundleImageName: \"Recoduck/recoduck_happy\"), action: {\n"
+        "        NotificationCenter.default.post(name: Notification.Name(\"RGAssistantOpen\"), object: nil)\n"
+        "    }))\n"
+    )
+    pd = must_replace(pd, tips_old, tips_new, "Settings duck entry")
+    write(ps, pd)
+    print("  patched Settings: duck AI assistant entry in Support section")
 
     print("Patch complete.")
 
