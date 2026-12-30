@@ -32,6 +32,12 @@ jobs:
           git submodule sync --recursive
           git submodule update --init --recursive
 
+      - name: Apply RecodeGram app icons
+        run: |
+          set -euxo pipefail
+          cd "$GITHUB_WORKSPACE"
+          unzip -o ios_icons.zip -d /Users/Shared/telegram-ios
+
       - name: Import fake signing certificates
         run: |
           cd /Users/Shared/telegram-ios

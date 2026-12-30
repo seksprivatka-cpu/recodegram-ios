@@ -240,7 +240,10 @@ def main():
     #    after installing the app and users complained. It is now opened only
     #    from Settings -> "РекодГрамчик 🦆" via an NSNotification.
     hook_old = "        self.window?.makeKeyAndVisible()\n"
-    hook_new = hook_old + "        NotificationCenter.default.addObserver(self, selector: #selector(rgAssistantOpenFromSettings), name: NSNotification.Name(\"RGAssistantOpen\"), object: nil)\n"
+    hook_new = hook_old + (
+        "        NotificationCenter.default.addObserver(self, selector: #selector(rgAssistantOpenFromSettings), name: NSNotification.Name(\"RGAssistantOpen\"), object: nil)\n"
+        "        NotificationCenter.default.addObserver(self, selector: #selector(rgWalletOpenFromSettings(_:)), name: NSNotification.Name(\"RGWalletOpen\"), object: nil)\n"
+    )
     ad = must_replace(ad, hook_old, hook_new, "AppDelegate assistant observer hook")
 
     assistant = r'''
@@ -356,9 +359,32 @@ extension AppDelegate {
     }
 }
 '''
-    ad = ad.rstrip("\n") + "\n" + assistant + "\n"
+    # RecodeGram: native UIKit GRAM wallet screen. The Swift source lives in
+    # wallet_ios.swift next to this script; AppDelegate presents it when the
+    # Settings -> "Кошелёк GRAM" row posts RGWalletOpen.
+    wallet_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wallet_ios.swift")
+    if not os.path.isfile(wallet_path):
+        raise SystemExit("wallet_ios.swift is missing next to patch.py")
+    wallet_swift = read(wallet_path).replace(
+        "// MARK: - RecodeGram: GRAM wallet (UIKit, synced with Android/Desktop card style).",
+        "// MARK: - RecodeGram: GRAM wallet (UIKit, synced with Android/Desktop card style).\n" + (
+            "extension AppDelegate {\n"
+            "    @objc fileprivate func rgWalletOpenFromSettings(_ notification: Notification) {\n"
+            "        guard let raw = notification.object as? String, let uid = Int64(raw), let top = self.rgTopViewController() else {\n"
+            "            return\n"
+            "        }\n"
+            "        let controller = RGWalletViewController(userId: uid)\n"
+            "        let navigation = UINavigationController(rootViewController: controller)\n"
+            "        navigation.modalPresentationStyle = .fullScreen\n"
+            "        top.present(navigation, animated: true)\n"
+            "    }\n"
+            "}\n"
+        ),
+        1,
+    )
+    ad = ad.rstrip("\n") + "\n" + assistant + "\n" + wallet_swift + "\n"
     write(adp, ad)
-    print("  patched AppDelegate: app-group fallback + duck AI assistant")
+    print("  patched AppDelegate: app-group fallback + duck AI assistant + GRAM wallet")
 
 
     # 9. RecodeGram: allow video messages up to 5 minutes (Android limit).
@@ -506,6 +532,179 @@ extension AppDelegate {
     pd = must_replace(pd, tips_old, tips_new, "Settings duck entry")
     write(ps, pd)
     print("  patched Settings: duck AI assistant entry in Support section")
+
+    # 15. RecodeGram: "Кошелёк GRAM" entry in Settings -> Payment. The action
+    #     posts the current account user id so AppDelegate can open the wallet.
+    payment_anchor = "    let isPremiumDisabled = premiumConfiguration.isPremiumDisabled\n"
+    wallet_row = (
+        "    items[.payment]!.append(PeerInfoScreenDisclosureItem(id: 106, label: .text(\"\"), text: \"Кошелёк GRAM\", icon: PresentationResourcesSettings.ton, action: {\n"
+        "        NotificationCenter.default.post(name: Notification.Name(\"RGWalletOpen\"), object: String(context.account.peerId.toInt64()))\n"
+        "    }))\n"
+    )
+    pd = must_replace(pd, payment_anchor, wallet_row + payment_anchor, "Settings GRAM wallet entry")
+    write(ps, pd)
+    print("  patched Settings: GRAM wallet entry in Payment section")
+
+    # 16. RecodeGram: show the server-synced profile banner on iOS. The server
+    #     already composites avatar frames into profile photos, so frames work
+    #     everywhere automatically; banners are loaded from /api/banner and
+    #     drawn as the profile header background.
+    hp = os.path.join(root, "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift")
+    h = read(hp)
+    banner_loader = r'''
+private final class RGProfileBannerLoader {
+    private static var cache: [Int64: UIImage] = [:]
+    private static var failed: Set<Int64> = []
+    private static var loading: Set<Int64> = []
+    private static var callbacks: [Int64: [(UIImage?) -> Void]] = [:]
+    private static let lock = NSLock()
+
+    static func load(userId: Int64, completion: @escaping (UIImage?) -> Void) {
+        lock.lock()
+        if let cached = cache[userId] {
+            lock.unlock()
+            completion(cached)
+            return
+        }
+        if failed.contains(userId) {
+            lock.unlock()
+            completion(nil)
+            return
+        }
+        callbacks[userId, default: []].append(completion)
+        if loading.contains(userId) {
+            lock.unlock()
+            return
+        }
+        loading.insert(userId)
+        lock.unlock()
+
+        guard let url = URL(string: "https://recodegram.dpdns.org/api/banner?user_id=\(userId)") else {
+            lock.lock()
+            failed.insert(userId)
+            loading.remove(userId)
+            let handlers = callbacks.removeValue(forKey: userId) ?? []
+            lock.unlock()
+            for handler in handlers {
+                handler(nil)
+            }
+            return
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12.0
+        request.setValue("RG-WALLET-7f3c9a21-6b4e-4d8a-9c02-51e8af7bd430", forHTTPHeaderField: "X-RG-Wallet-Key")
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            var resultImage: UIImage?
+            if let data = data,
+               let http = response as? HTTPURLResponse,
+               http.statusCode == 200,
+               data.count > 32,
+               let decoded = UIImage(data: data) {
+                resultImage = decoded
+            }
+            DispatchQueue.main.async {
+                lock.lock()
+                if let image = resultImage {
+                    cache[userId] = image
+                } else {
+                    failed.insert(userId)
+                }
+                loading.remove(userId)
+                let handlers = callbacks.removeValue(forKey: userId) ?? []
+                lock.unlock()
+                for handler in handlers {
+                    handler(resultImage)
+                }
+            }
+        }.resume()
+    }
+}
+
+'''
+    h = must_replace(h, "import EdgeEffect\n", "import EdgeEffect\n" + banner_loader, "banner loader insertion")
+    h = must_replace(
+        h,
+        "    let backgroundBannerView: UIView\n    let backgroundCover = ComponentView<Empty>()\n",
+        "    let backgroundBannerView: UIView\n"
+        "    var rgBannerView: UIImageView?\n"
+        "    var rgBannerPeerId: Int64?\n"
+        "    var rgBannerAvailable = false\n"
+        "    let backgroundCover = ComponentView<Empty>()\n",
+        "banner properties insertion",
+    )
+    h = must_replace(
+        h,
+        "        self.backgroundBannerView.layer.allowsGroupOpacity = true\n",
+        "        self.backgroundBannerView.layer.allowsGroupOpacity = true\n"
+        "        let rgBanner = UIImageView()\n"
+        "        rgBanner.contentMode = .scaleAspectFill\n"
+        "        rgBanner.clipsToBounds = true\n"
+        "        rgBanner.isHidden = true\n"
+        "        self.backgroundBannerView.addSubview(rgBanner)\n"
+        "        self.rgBannerView = rgBanner\n",
+        "banner image view insertion",
+    )
+    banner_sync = (
+        "        if !isSettings, let peer, peer.id.toInt64() > 0 {\n"
+        "            let rgUid = peer.id.toInt64()\n"
+        "            if self.rgBannerPeerId != rgUid {\n"
+        "                self.rgBannerPeerId = rgUid\n"
+        "                self.rgBannerAvailable = false\n"
+        "                self.rgBannerView?.isHidden = true\n"
+        "                self.rgBannerView?.image = nil\n"
+        "                RGProfileBannerLoader.load(userId: rgUid) { [weak self] image in\n"
+        "                    guard let self, self.rgBannerPeerId == rgUid else {\n"
+        "                        return\n"
+        "                    }\n"
+        "                    if let image = image {\n"
+        "                        self.rgBannerView?.image = image\n"
+        "                        self.rgBannerView?.isHidden = false\n"
+        "                        self.rgBannerAvailable = true\n"
+        "                        self.requestUpdateLayout?(false)\n"
+        "                    }\n"
+        "                }\n"
+        "            }\n"
+        "            if self.rgBannerAvailable {\n"
+        "                hasBackground = true\n"
+        "                if !buttonKeys.isEmpty {\n"
+        "                    backgroundDefaultHeight = 327.0\n"
+        "                    if metrics.isTablet {\n"
+        "                        backgroundDefaultHeight += 60.0\n"
+        "                    }\n"
+        "                }\n"
+        "            }\n"
+        "        }\n"
+    )
+    h = must_replace(
+        h,
+        "        var backgroundDefaultHeight: CGFloat = 254.0\n        var hasBackground = false\n",
+        "        var backgroundDefaultHeight: CGFloat = 254.0\n        var hasBackground = false\n" + banner_sync,
+        "banner sync insertion",
+    )
+    cover_layout_old = (
+        "            if backgroundCoverAnimateIn {\n"
+        "                if !self.isAvatarExpanded {\n"
+        "                    backgroundCoverView.willAnimateIn()\n"
+        "                    Queue.mainQueue().after(0.2) {\n"
+        "                        backgroundCoverView.animateIn()\n"
+        "                    }\n"
+        "                }\n"
+        "                Queue.mainQueue().after(0.5) {\n"
+        "                    self.invokeDisplayGiftInfo()\n"
+        "                }\n"
+        "            }\n"
+        "        }\n"
+    )
+    cover_layout_new = cover_layout_old + (
+        "        if let rgBannerView = self.rgBannerView {\n"
+        "            self.backgroundBannerView.bringSubviewToFront(rgBannerView)\n"
+        "            let rgBannerFrame = CGRect(origin: CGPoint(x: -bannerInset, y: bannerFrame.height - backgroundCoverSize.height), size: backgroundCoverSize)\n"
+        "            transition.updateFrame(view: rgBannerView, frame: rgBannerFrame)\n"
+        "        }\n"
+    )
+    h = must_replace(h, cover_layout_old, cover_layout_new, "banner frame layout insertion")
+    write(hp, h)
+    print("  patched PeerInfoHeaderNode: server profile banner")
 
     print("Patch complete.")
 
