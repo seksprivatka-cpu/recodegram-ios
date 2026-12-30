@@ -110,7 +110,7 @@ private final class RGWalletCardView: UIView {
     }
 
     required init?(coder: NSCoder) {
-        return nil
+        fatalError("init(coder:) has not been implemented")
     }
 
     private func applyTheme() {
@@ -174,7 +174,7 @@ private final class RGWalletViewController: UIViewController {
     }
 
     required init?(coder: NSCoder) {
-        return nil
+        fatalError("init(coder:) has not been implemented")
     }
 
     override func viewDidLoad() {
@@ -314,6 +314,7 @@ private final class RGWalletViewController: UIViewController {
     }
 
     private func configurePill(_ button: UIButton, title: String, primary: Bool) {
+        button.translatesAutoresizingMaskIntoConstraints = false
         button.setTitle(title, for: .normal)
         button.titleLabel?.font = UIFont.systemFont(ofSize: 15.0, weight: .semibold)
         button.setTitleColor(primary ? UIColor.white : UIColor.systemBlue, for: .normal)
